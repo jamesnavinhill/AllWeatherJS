@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#263a62">
+  <link rel="icon" href="data:,">
+  <title>AllWeatherJS</title>
+  <link rel="stylesheet" href="./demo/controls.css">
+</head>
+<body>
+  <canvas id="sky" aria-label="Mountain valley with a live sky. Drag to look around." tabindex="0"></canvas>
+  <header>
+    <h1>AllWeather<span>JS</span></h1>
+    <nav aria-label="Demo">
+      <button id="sound" type="button" aria-label="Sound" title="Enable sound" aria-pressed="false">
+        <svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2z"/><path class="off" d="m16 9 6 6m-6 0 6-6"/><path class="on" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>
+      </button>
+      <button id="full" type="button" aria-label="Fullscreen" title="Fullscreen" aria-pressed="false">
+        <svg viewBox="0 0 24 24"><path class="off" d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><path class="on" d="M3 8h5V3m8 0v5h5m0 8h-5v5m-8 0v-5H3"/></svg>
+      </button>
+      <a href="https://github.com/maxliebscher/AllWeatherJS" target="_blank" rel="noopener noreferrer">GitHub <svg viewBox="0 0 18 18"><path d="M3 15 15 3M5 3h10v10"/></svg></a>
+    </nav>
+  </header>
+  <main>
+    <button id="open" class="glass" type="button" aria-controls="panel" aria-expanded="false">Weather
+      <svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
+    </button>
+    <section class="glass" id="panel" aria-labelledby="heading">
+      <div class="row heading">
+        <h2 id="heading">Weather</h2>
+        <button id="reset" type="button" aria-label="Reset weather and view" title="Reset weather and view">
+          <svg viewBox="0 0 24 24"><path d="M3 4v5h5M3 9a9 9 0 1 1 .8 8"/></svg>
+        </button>
+        <button id="close" type="button" aria-label="Close weather">
+          <svg viewBox="0 0 24 24"><path d="m5 5 14 14m-14 0L19 5"/></svg>
+        </button>
+      </div>
+      <div class="row menu weather-select">
+        <svg id="symbol" viewBox="0 0 40 30" aria-hidden="true">
+          <g id="sunshine"><path d="M17 10a7 7 0 1 1 12 7M24 1v3m12 9h3M32 5l2-2M16 5l-2-2"/></g>
+          <path d="M9 26a6 6 0 1 1-1-12 8.5 8.5 0 0 1 16-1 6.5 6.5 0 1 1 1 13H9Z"/>
+        </svg>
+        <select id="preset" aria-label="Weather preset">
+          <option value="fair" selected>Fair weather</option>
+          <option value="clear">Clear sky</option>
+          <option value="cloudy">Overcast</option>
+          <option value="fog">Valley fog</option>
+          <option value="drizzle">Drizzle</option>
+          <option value="rain">Heavy rain</option>
+          <option value="storm">Thunderstorm</option>
+          <option value="snow">Snowfall</option>
+          <option value="custom" hidden>Custom</option>
+        </select>
+        <svg viewBox="0 0 20 20"><path d="m3 7 7 7 7-7"/></svg>
+      </div>
+      <label for="clouds">Clouds <output id="clouds-value" for="clouds">42%</output></label>
+      <input id="clouds" type="range" min="0" max="100" step="1" value="42">
+      <label for="speed">Wind <output id="speed-value" for="speed">4.6 m/s</output></label>
+      <input id="speed" type="range" min="0" max="15" step=".1" value="4.6">
+      <label for="rain"><span id="phase">Rain</span><output id="rain-value" for="rain">0%</output></label>
+      <input id="rain" type="range" min="0" max="100" step="1" value="0">
+      <label for="fog">Fog <output id="fog-value" for="fog">0%</output></label>
+      <input id="fog" type="range" min="0" max="100" step="1" value="0">
+      <div class="row quality">
+        <label for="quality">Quality</label>
+        <div class="menu">
+          <select id="quality">
+            <option value="high" selected>High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+          <svg viewBox="0 0 20 20"><path d="m3 7 7 7 7-7"/></svg>
+        </div>
+      </div>
+    </section>
+    <div class="glass" id="clock" role="group" aria-label="Playback">
+      <button id="play" type="button" aria-label="Pause" title="Pause (space)" aria-pressed="true">
+        <svg viewBox="0 0 24 24"><path class="off" d="M6 3.8 21 12 6 20.2Z"/><path class="on" d="M5 3h4.5v18H5zm9.5 0H19v18h-4.5z"/></svg>
+      </button>
+      <output for="hour" id="hour-value" aria-live="off">17:40</output>
+      <input id="hour" type="range" aria-label="Solar time" min="0" max="1439" step="1" value="1060">
+      <svg id="light" viewBox="0 0 32 32" aria-hidden="true">
+        <g class="day"><circle cx="16" cy="16" r="7.5"/><path d="M16 1v4m0 22v4M1 16h4m22 0h4M5.4 5.4l2.8 2.8m15.6 15.6 2.8 2.8m0-21.2-2.8 2.8M8.2 23.8l-2.8 2.8"/></g>
+        <path class="moon" d="M27 21A13 13 0 0 1 11 4a13 13 0 1 0 16 17Z"/>
+      </svg>
+      <button id="rate" type="button" title="Change playback speed" aria-label="Playback speed 1×">1×</button>
+    </div>
+  </main>
+  <p id="status" role="status">Preparing the sky…</p>
+  <script type="module" src="./demo/main.js"></script>
+</body>
+</html>

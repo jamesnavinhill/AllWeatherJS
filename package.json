@@ -1,0 +1,41 @@
+{
+  "name": "allweatherjs",
+  "version": "0.1.0",
+  "description": "A procedural sky, local weather, precipitation and spatial weather sound for Three.js.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maxliebscher/AllWeatherJS.git"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.js",
+    "./sound": "./src/sound.js",
+    "./precipitation": "./src/precipitation.js",
+    "./weather": "./src/weather.js",
+    "./shadow-gpu": "./src/gpu/shadow.js"
+  },
+  "files": [
+    "src",
+    "docs",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build --base ./",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "node tools/browser.mjs",
+    "test:webgpu": "node tools/webgpu.mjs"
+  },
+  "peerDependencies": {
+    "three": ">=0.185.1 <0.188"
+  },
+  "devDependencies": {
+    "three": "0.185.1",
+    "vite": "8.2.2",
+    "playwright": "1.62.1"
+  }
+}

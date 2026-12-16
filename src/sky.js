@@ -1,0 +1,94 @@
+import {Vector2,Vector3,Color} from 'three';
+import {prepareSky,checkFields} from './prepare.js';
+import {createVolumeSky} from './clouds/sky.js';
+export {shadowLookup,airShafts} from './clouds/sunbeams.js';
+
+const vector=()=>({value:new Vector3()});
+const colour=()=>({value:new Color()});
+const scalar=()=>({value:0});
+const perspective=camera=>camera?.isPerspectiveCamera&&!camera.isArrayCamera;
+function checkQuality(preset){
+  if(!['low','medium','high'].includes(preset))throw new RangeError('Unknown sky quality: '+preset);
+}
+
+function skyInputs(){
+  return {
+    cloud:scalar(),clock:scalar(),sunset:scalar(),night:scalar(),haze:scalar(),
+    charge:scalar(),airTravel:scalar(),groundWind:{value:new Vector2()},
+    horizonColor:colour(),airSun:colour(),
+    solarDir:vector(),sunDir:vector(),flow:vector(),flashPoint:vector()
+  };
+}
+
+// A host can supply its own rig. All colours are linear-sRGB, directions
+// point toward the source, and the world axes never follow the camera.
+function transfer(u,s){
+  u.sunDir.value.copy(s.night>.7?s.moon:s.sun);
+  u.solarDir.value.copy(s.sun);
+  u.moonDir.value.copy(s.moon);
+  u.lightMix.value.set(s.daylight,s.moonlight);
+  u.horizonColor.value.copy(s.horizon);
+  u.airSun.value.copy(s.tint);
+  u.clock.value=s.time;
+  u.night.value=s.night;
+  u.sunset.value=s.sunset;
+  u.haze.value=s.fog;
+  u.cloud.value=s.clouds;
+  u.clearDay.value=Math.max(0,1-s.clouds*1.9);
+  u.rainFront.value=s.front;
+  u.rainfall.value=s.rain;
+  u.snowfall.value=s.snow;
+  u.airSpeed.value=s.speed*.2;
+  u.airTravel.value=s.airTravel;
+  u.flow.value.copy(s.flow);
+  u.groundWind.value.set(s.windX,s.windZ);
+  u.charge.value=s.charge;
+  u.flashPoint.value.copy(s.flash);
+}
+
+export async function createWeatherSky({scene,renderer,camera,quality='medium',fields}={}){
+  if(!scene?.isScene||!perspective(camera)||!(renderer?.isWebGLRenderer||renderer?.isWebGPURenderer)){
+    throw new TypeError('Expected a Scene, PerspectiveCamera and a Three.js renderer');
+  }
+  checkQuality(quality);
+  let backend=null;
+  if(renderer.isWebGPURenderer){
+    await renderer.init();
+    if(!renderer.backend.isWebGPUBackend)throw new Error('Use WebGLRenderer when native WebGPU is unavailable');
+    const {createSkyBackend}=await import('./gpu/index.js');
+    backend=await createSkyBackend(renderer);
+  }else if(!renderer.extensions.has('EXT_color_buffer_float')){
+    throw new Error('The sky needs renderable half-float textures');
+  }
+  fields??=await prepareSky();
+  checkFields(fields);
+  let rig=createVolumeSky(scene,camera,renderer,skyInputs(),fields,backend);
+  let finalStats;
+  return {
+    sky:rig.sky,
+    shadowUniforms:rig.shadow.uniforms,
+    reflection:rig.reflection,
+    invalidateHistory(){rig?.invalidateHistory()},
+    stats(){return rig?rig.stats():finalStats},
+    setCamera(next){
+      if(!rig)throw new Error('Sky already disposed');
+      if(!perspective(next))throw new TypeError('Expected a PerspectiveCamera');
+      rig.setCamera(next);
+    },
+    update(state,preset=quality){
+      if(!rig)throw new Error('Sky already disposed');
+      checkQuality(preset);
+      transfer(rig.uniforms,state);
+      rig.render(preset);
+    },
+    dispose(){
+      if(!rig)return;
+      // Retain counters without retaining the renderer, offscreen scenes
+      // or the complete set of noise volumes through method closures.
+      finalStats=rig.stats();
+      const current=rig;
+      rig=null;
+      current.dispose();
+    }
+  };
+}

@@ -1,0 +1,147 @@
+import {cloudBase,shift,slope,cellPeriod,fieldOffset,rainCore,rainEdge} from '../weather/column.js';
+export {cloudBase};
+
+// Curvature here limits the optical path to distant clouds.
+// The ground plane is in metres. Cameras are Y-up.
+export const airRadius=42000;
+export const cloudDepth=478;
+export const cloudTop=cloudBase+cloudDepth;
+
+export function volumeForRadius(radius){
+  if(!Number.isFinite(radius)||radius<1)throw new RangeError('Atmosphere radius must be positive');
+  return /*glsl*/`
+uniform highp sampler3D cloudNoise;
+uniform sampler2D weatherFieldMap;
+uniform vec3 origin,skyAxis,sunDir,flow;
+uniform vec3 updraft;
+uniform vec2 groundWind;
+uniform float charge;
+uniform vec3 flashPoint;
+uniform vec3 solarDir,moonDir;
+uniform vec2 lightMix;
+uniform vec3 horizonColor;
+uniform float heightASL,cloud,night,haze,sunset,clearDay,rainfall,snowfall,clock;
+uniform float rainFront,airSpeed;
+const vec3 fieldBias=vec3(${fieldOffset});
+const float airRadius=${radius.toFixed(5)},baseHeight=${cloudBase}.0,layerDepth=${cloudDepth}.0;
+const float topHeight=baseHeight+layerDepth;
+vec2 cloudGrain(vec3 uv,float level){
+  return textureLod(cloudNoise,uv,level).rg;
+}
+vec2 weatherUV(vec3 p){
+  return (p.xz+vec2(${slope})*p.y)/${cellPeriod}+vec2(${shift});
+}
+float rainCell(float alpha){return smoothstep(${rainEdge},${rainCore},alpha);}
+float weatherAt(vec3 p){
+  return textureLod(weatherFieldMap,weatherUV(p),0.).r;
+}
+// Ray in coordinates centred under the observer. The factorised expression
+// avoids subtracting two squares of planetary radii at low altitude.
+vec2 airRoots(float alt,float cosine,float shell){
+  float b=cosine*(airRadius+alt);
+  float k=(alt-shell)*(2.*airRadius+alt+shell);
+  float det=b*b-k;
+  if(det<0.)return vec2(-1.);
+  float root=sqrt(det);
+  return vec2(-b-root,-b+root);
+}
+// First connected volume segment. Preserve upward, tangent and descending
+// views, including a camera inside the layer or above the highest tower.
+vec2 cloudRange(float alt,float cosine,float limit){
+  vec2 outer=airRoots(alt,cosine,topHeight);
+  vec2 inner=airRoots(alt,cosine,baseHeight);
+  float start=max(0.,outer.x),end=min(limit,outer.y);
+  if(inner.x>start)end=min(end,inner.x);
+  else if(inner.y>start)start=inner.y;
+  return vec2(start,end);
+}
+float cloudLevel(float d,float cosine,float altitude){
+  float r=airRadius+altitude;
+  float y=d*(d+2.*r*cosine);
+  float rise=y/(sqrt(max(0.,r*r+y))+r);
+  return (altitude+rise-baseHeight)/layerDepth;
+}
+float cloudExtinction(){
+  return .045*(1.+.21*smoothstep(.43,.93,cloud));
+}
+`;
+
+}
+
+export const volumeUniforms=volumeForRadius(airRadius);
+
+export const cloudShape=/*glsl*/`
+// The top billows drift across the column faster than the nearly flat
+// condensation base. Low and high frequency erosion advance independently.
+float cloudDensity(vec3 p,float h,float level,bool fine){
+  if(h<0.||h>1.)return 0.;
+  float front=smoothstep(.42,.95,cloud);
+  vec3 advected=p+flow+fieldBias;
+  vec3 column=advected-skyAxis*(h*layerDepth*.918)+
+    (vec3(-51.,6.,32.)+updraft)*(h*h);
+  vec4 climate=textureLod(weatherFieldMap,weatherUV(column),0.);
+  float weather=climate.r;
+  float water=rainCell(climate.a);
+  vec2 lift=cloudGrain(column/4480.+vec3(.23,.36,.83),0.);
+  // A convective bank has shared shoulders but unequal columns.
+  // Align those shoulders with the wind, retaining gaps downwind.
+  vec2 cell=cloudGrain(column.zxy*vec3(.000147,.000096,.000168)+vec3(.14,.81,.24),0.);
+  float convection=smoothstep(.29,.72,cell.g+.31*(cell.r-.43));
+  // Rounded shoulders form above the lifting condensation level.
+  // Overcast days form a lower, less sharply defined layer.
+  float rising=(lift.g-.5)*.792+(weather-.5)*.779+.132*(lift.r-.46)
+          +.358*(cell.g-.493)+.125*(cell.r-.473);
+  float heat=1.-.55*snowfall;
+  float head=heat*(.156+1.424*max(0.,rising)+.145*convection);
+  // The downwind shoulder bends over its rising column. The base is
+  // anchored to the moisture field while distinct lobes open above it.
+  float liftHeight=h*h*(.6+.76*convection);
+  vec3 q=advected+(vec3(-153.,12.,72.)+updraft*1.54)*liftHeight;
+  q+=91.*vec3(lift.g-.45,.4*(lift.r-.53),.52-lift.g);
+  q+=skyAxis*(32.*(cell.g-.48)+updraft.y*h*(lift.g-.27));
+  vec2 billow=cloudGrain(q/1320.+vec3(.74,.132,.57),level);
+  float belly=(1.-.72*front)*(.13*(billow.r-.47)+.042*(billow.g-.48));
+  float base=h-.109+belly+.135*(lift.r-.45)+(.115+.14*front)*(billow.g-.5)+.077*(billow.r-.468)
+          +.092*(weather-.48)+.089*(convection-.45);
+  float shelf=1.-smoothstep(-.058,.113,base);
+  float towering=(.31-.094*heat-.187*convection)*h*h+(.357-.114*convection)*h*h*h;
+  float mass=rising+(billow.r-.46)*(.261+.451*h)+.192*(billow.g-.5)
+          -.151-towering+head*h*.37-(.30-.12*front)*shelf;
+  // Dilute the lifted column into the surrounding lower cloud.
+  float shoulder=smoothstep(.023,.24,h)*(1.-smoothstep(.247,.599,h));
+  mass+=shoulder*(.024+.077*(billow.r-.49))*(1.-front);
+  mass+=.433*(cloud-.32)+(.022+.071*front)*(water-.5);
+  // Avoid the same soft ball at every altitude. Narrow the top of
+  // weak cells and give the strongest ones several uneven turrets.
+  float cap=clamp(2.44*h-.51,0.,1.);
+  mass+=cap*(.178*(convection-.46)+.107*(lift.g-.41)+.082*(billow.g-.5));
+  // Small fair-weather cells disperse as the convective lift falls.
+  // Density is shared by the marching view, water and sunlight maps.
+  float calm=1.-smoothstep(.318,.587,cloud);
+  mass-=calm*(.058+.061*smoothstep(.04,.79,sunset));
+  // A broader, lower deck closes holes from below when a front advances.
+  float stratus=.097-.57*abs(h-.27)+.28*(billow.r-.465)+.31*(weather-.5)+.25*(lift.g-.5);
+  stratus+=front*(water-.5)*.136;
+  mass=max(mass,stratus-.296*(1.-front));
+  mass-=.98*(1.-smoothstep(.0,.31,cloud));
+  if(mass<-.17)return 0.;
+  if(fine){
+    vec3 fold=q+(billow.g-.45)*92.*vec3(1.,-.7,.45);
+    vec2 grit=cloudGrain((fold.yzx+flow.yzx*.09)/345.+vec3(.26,.205,.05),level*.55+.08);
+    vec2 fray=cloudGrain((fold.zxy+flow.zxy*.19+28.*(grit.g-.48))/94.+vec3(.03,.61,.205),level*.96+.24);
+    float erosion=(grit.r-.49)*.202+.095*(grit.g-.5);
+    // Curl shreds along the edge without drilling holes in dense interiors.
+    float shred=fray.r-.503+.64*(fray.g-.5);
+    float curls=erosion*(.64+.79*h)+.09*shred;
+    base+=.49*curls;
+    mass+=1.01*curls;
+    if(mass<.115||base<.078){
+      vec2 fringe=cloudGrain((fold+flow*.092+9.*shred)/34.,level);
+      float fineEdge=(fringe.r-.48)*.061+(fringe.g-.53)*.028;
+      mass+=fineEdge*.53;base+=.485*fineEdge;
+    }
+  }
+  float body=smoothstep(-.02,.177,mass);
+  return body*smoothstep(-.033,.088,base)*(1.-smoothstep(.9,1.,h));
+}
+`;
