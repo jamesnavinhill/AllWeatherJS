@@ -3,7 +3,9 @@ import {airProfile,aerialPerspective} from '../src/air.js';
 import {shadowLookup,airShafts} from '../src/sky.js';
 import {skyReflection} from '../src/clouds/reflection.js';
 import {needles} from './needles.js';
-import {ridge,relief,lake,firs} from './terrain.js';
+import {ridge,relief,lake,firs,treeCover} from './terrain.js';
+import {seasonLight} from './season-light.js';
+import {frameTree} from './overlook.js';
 
 const vertexShader=/*glsl*/`
 #ifdef FIR
@@ -36,11 +38,17 @@ const fragmentShader=/*glsl*/`
 varying vec3 site,n;
 varying float green;
 uniform float time,night,wet,mist,snow,flurry,glow,power;
+uniform float foliage;
 uniform vec3 sun,beam,horizon;
 uniform vec4 layers;
 #ifdef WATER
   uniform mat3 toView;
   ${skyReflection}
+#else
+  uniform sampler2D stands;
+  vec2 canopyAt(vec2 xz){
+    return textureLod(stands,vec2(.5)+.67*xz/(310.+abs(xz)),0.).rg;
+  }
 #endif
 #ifdef FIR
   varying vec2 tile;
@@ -113,8 +121,38 @@ void main(){
       albedo*=.32+1.1*smoothstep(.24,.83,relief);
       light*=.56+.51*N.y;
       sunlit*=.6+.58*soil;
+      if(foliage>=0.&&d<720.){
+        float veil=1.-smoothstep(425.,720.,d);
+        float contact=canopyAt(site.xz).r;
+        float shade=contact;
+        for(int i=1;i<=5;i++){
+          float p=float(i);
+          float stepM=(.96+.38*p)*p/(.39+max(0.,sun.y)*.59);
+          float height=canopyAt(site.xz+sun.xz*stepM).g*20.;
+          shade=max(shade,smoothstep(.4,4.,height-sun.y*stepM)*(1.-.058*p));
+        }
+        light*=1.-.6*contact*veil;
+        sunlit*=1.-.91*shade*veil;
+      }
     #endif
+    if(foliage==2.){
+      float stand=smoothstep(.33,.63,.36*noise(site.xz*.011)+.46*patches+.18*field);
+      float red=smoothstep(.24,.77,.71*field+.29*detail);
+      vec3 oak=mix(vec3(.62,.226,.03),vec3(.297,.048,.009),red);
+      albedo=mix(albedo,oak*(.09+3.46*albedo.g),stand);
+      sunlit+=solar*stand*pow(forward,4.)*.88;
+    }else if(foliage==1.){
+      albedo*=vec3(1.51,1.7,1.48);
+      sunlit+=solar*pow(forward,3.)*.52;
+    }else if(foliage==0.)albedo*=vec3(1.32,1.37,1.18);
     float cap=smoothstep(.08,.81,snow*(N.y+.45+.33*detail));
+    if(foliage==3.){
+      cap=smoothstep(.3,1.19,snow*(N.y+.19+.45*detail));
+      light*=.47+.48*patches+.41*field;
+      #ifdef FIR
+        light*=.39+.68*crown;
+      #endif
+    }
     col=mix(albedo*(1.-wet*.41),vec3(.59,.66,.82),cap);
     col*=light+ll*sunlit*1.26;
     col+=vec3(.12,.19,.28)*glow;
@@ -129,13 +167,16 @@ void main(){
 }`;
 
 const uniform=value=>({value});
-export function createValley(scene,sky,gpuMaterial){
+export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant){
+  let film;
   const firAtlas=needles();
-  const u={...sky.reflection,toView:uniform(new T.Matrix3()),layers:uniform(new T.Vector4()),firAtlas:uniform(firAtlas),...sky.shadowUniforms,time:uniform(0),wind:uniform(new T.Vector2()),
+  const far=firs(true),near=firs(),stands=treeCover(near,far);
+  const u={...sky.reflection,toView:uniform(new T.Matrix3()),layers:uniform(new T.Vector4()),firAtlas:uniform(firAtlas),stands:uniform(stands),...sky.shadowUniforms,time:uniform(0),wind:uniform(new T.Vector2()),
     wet:uniform(0),night:uniform(0),mist:uniform(0),flurry:uniform(0),snow:uniform(0),glow:uniform(0),
-    sun:uniform(new T.Vector3()),power:uniform(0),
+    sun:uniform(new T.Vector3()),power:uniform(0),foliage:uniform(-1),
     beam:uniform(new T.Color()),horizon:uniform(new T.Color())};
   const group=new T.Group();
+  const tree=plant&&frameTree(group,u,plant);
   scene.add(group);
   function add(name,geometry,defines){
     const material=gpuMaterial?gpuMaterial(fragmentShader,u,defines):new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:u,defines,side:T.DoubleSide});
@@ -144,14 +185,18 @@ export function createValley(scene,sky,gpuMaterial){
   }
   add('Watershed',relief(),{});
   add('Reservoir',new T.PlaneGeometry(2970,3290).rotateX(-Math.PI*.5).translate(0,lake,-630),{WATER:1});
-  add('Far stand',firs(true),{FIR:1});
-  add('Near stand',firs(),{FIR:1});
+  add('Far stand',far,{FIR:1});
+  add('Near stand',near,{FIR:1});
   return {
     groundAt(x,z){return Math.max(ridge(x,z),lake)},
-    update(s,camera){
+    place(theme,camera,yaw,level){tree?.frame(theme,camera,yaw,level)},
+    update(s,camera,theme){
+      tree?.update(s);
+      u.foliage.value=theme?s.season:-1;
       u.toView.value.setFromMatrix4(camera.matrixWorldInverse);
       airProfile(s,0,u.layers.value);
       u.layers.value.y*=2.16;
+      u.layers.value.w+=.0064*s.snow**3+.0054*s.rain**3;
       u.time.value=s.time;u.wind.value.set(s.windX,s.windZ);
       u.night.value=s.night;u.wet.value=s.wetness;u.mist.value=s.fog;
       u.snow.value=Math.max(s.snowCover,s.snow*.59);
@@ -159,8 +204,18 @@ export function createValley(scene,sky,gpuMaterial){
       u.sun.value.copy(s.sun);u.power.value=s.sunlight;
       u.horizon.value.copy(s.horizon);u.beam.value.copy(s.tint);
     },
+    get surface(){
+      film??=seasonLight(renderer,gpuPass);
+      return film.surface;
+    },
+    frame(camera,state,theme){
+      if(!theme&&!film)return renderer.render(scene,camera);
+      film??=seasonLight(renderer,gpuPass);
+      film.render(scene,camera,state,theme);
+    },
     dispose(){
-      group.removeFromParent();firAtlas.dispose();
+      film?.dispose();tree?.dispose();
+      group.removeFromParent();firAtlas.dispose();stands.dispose();
       for(const m of group.children){m.geometry.dispose();m.material.dispose()}
     }
   };

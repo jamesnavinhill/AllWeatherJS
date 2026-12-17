@@ -36,6 +36,62 @@ Update after moving the camera and before rendering. Pass seconds for both
 `time` and `dt`. When finished, call `precipitation.dispose()` to detach
 the group and release its instance buffers, textures, materials and geometries.
 
+## Frame a close shot
+
+Keep the same particle budget and concentrate it around the camera for a
+forest path or close view. The optional `volume` supplies positive distances
+in metres. `radius` is the horizontal half-width, `above` and `below` measure
+from the eye. Both rain and snow fade at the edges. Allow enough depth below
+the camera to include the surface that should receive impacts.
+
+```js
+import { createPrecipitation } from 'allweatherjs/precipitation'
+import { createLeafRunoff } from 'allweatherjs/runoff'
+
+// Each leaf provides surface(u, v, out) in world coordinates.
+const beads = createLeafRunoff({ leaves, groundAt, directRain: false })
+const rain = createPrecipitation({
+  scene, quality: 'high', groundAt, receiver: beads,
+  volume: { radius: 8, above: 5, below: 2.5 },
+  rainDensity: 3, dropDiameters: [.0011, .0032], exposure: .009,
+  ringAt: (x, z) => false
+})
+
+function frame(weather, dt) {
+  // Pose the leaves first. Both simulations read that same pose.
+  beads.update(weather, dt)
+  rain.update(camera, weather, dt, {
+    focus: .47, aperture: .0086, height: 1080, maxRadius: 28, exposure: .0048
+  })
+  // Read beads.drops[0..beads.count) for this frame's instances.
+}
+```
+
+`exposure` is the rain streak duration in seconds, defaulting to 0.015.
+Shortening the exposure leaves the physical speed, contact times and snow
+unchanged. Compact volumes can produce many more contacts than fit in the
+shared pool. The field samples these contacts deterministically according to
+the expected arrival rate and lifetime, leaving slots for the following frames.
+The contact radius cannot exceed the air radius.
+
+The optional fourth argument to `update` describes a perspective lens.
+`focus` is the positive axial focus distance in metres. `aperture` is the
+entrance pupil diameter in metres. Use the actual render target height in
+pixels for `height` and a nonnegative blur radius in pixels for `maxRadius`.
+The optional positive `exposure` overrides the streak duration for this frame.
+Each particle uses its own eye-space depth for the projected footprint.
+The alpha decreases as the footprint spreads. Draw this layer with the
+opaque depth attachment and composite it once after the scene's lens pass.
+Applying another depth blur to the combined colour would give transparent
+streaks the depth of the surface behind them.
+
+Pass `dropDiameters: [min, max]` in metres to sample rain diameters uniformly
+between 0.0002 and 0.006 m, inclusive. Equal endpoints select a single size.
+The sampled diameter sets the receiver radius and vertical velocity using
+the [Atlas et al. approximation](https://journals.ametsoc.org/view/journals/atot/37/2/jtech-d-18-0026.1.xml)
+`9.65 - 10.3 * exp(-600 * diameterMetres)` in m/s. This optional distribution
+is a visual model. Omit it for the original wide-shot sizes and fall speeds.
+
 ## Drive the weather
 
 Pass the current state on each update. Omitted channels use their defaults.
@@ -74,6 +130,23 @@ It cannot describe stacked interiors, and very thin obstacles can fall
 between samples. The controller leaves surface shading, puddle storage and
 snow accumulation to the host.
 
+Provide `ringAt(x, z, radius)` to confine ripples to water. A false result
+suppresses the wave while jets still splash on soil. Visible wet contacts
+sample the centre with the largest future radius in metres, then eight points
+around a circumscribed octagon with radius argument zero. The test repeats as
+the shore moves. For narrow gaps and intricate banks, use the centre radius
+with a distance field, for example `(x, z, r) => distanceInsideWater(x, z) > r`.
+Without this option, wetness alone determines eligibility.
+
+An optional `receiver.intercept(x0, y0, z0, x1, y1, z1, radius, end)` tests the
+forward path of a raindrop tip in world metres. Return true synchronously to
+stop it before it reaches the ground. `radius` estimates bead size and `end`
+is the fraction of frame time at the segment endpoint, usually 1. Ground,
+shelter and the lower boundary can shorten the segment. New slots, camera
+cuts, paused frames, snow and jumps between opposite edges never inject
+hits. The receiver can use a swept spatial bound to reject distant segments.
+The [leaf simulator](runoff.md) already implements this interface.
+
 ## Choose a budget
 
 The quality setting sizes the pools at construction. The default is
@@ -86,7 +159,13 @@ each use at most one draw in the main view. Powder shares the snow batch.
 | `medium` | 17 m | 8 m | 1,480 | 1,100 | 160 |
 | `high` | 21 m | 10 m | 2,700 | 2,100 | 280 |
 
-The volume extends 6 m below and 10 m above the camera. Ground reactions
+Set `rainDensity` or `snowDensity` at construction to multiply just that
+pool's capacity. Each defaults to 1 and accepts finite values above 0 and
+up to 6. The controller rounds up to whole slots. The contact budget and
+the other layer stay unchanged. Higher densities cost additional CPU
+updates and instance storage even when the camera sees little of the field.
+
+The default volume extends 6 m below and 10 m above the camera. Ground reactions
 are intended for walking and driving views. The controller leaves output
 colour space and tone mapping to the host. For comparable translucent
 particles across renderers, blend in linear space before the final output
@@ -96,5 +175,6 @@ conversion.
 `quality`, `budget`, visible counts for `rain`, `snow`, `rings`, `splashes`
 and `powder`, the number of active `impacts` including offscreen ones, and
 `draws` for nonempty batches. `intercepted` counts newly stopped airborne
-particles during that update. `groundSamples` and `roofSamples` count calls
+particles during that update. `received` is the subset caught by the optional
+receiver. `groundSamples` and `roofSamples` count calls
 to the supplied functions. Copy the object to retain a snapshot.

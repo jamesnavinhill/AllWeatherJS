@@ -69,6 +69,7 @@ export function createCloudShadow(uniforms,{makePass,target:makeTarget}){
   return {
     uniforms:shared,
     invalidate(){previousNoise=null},
+    release(){target.dispose();previousNoise=null},
     draw(renderer,quality){
       const size=quality==='high'?384:quality==='low'?144:256;
       const {origin,sunDir,skyAxis,cloud,flow,clock,snowfall,night,rainFront}=uniforms;

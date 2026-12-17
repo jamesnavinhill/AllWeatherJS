@@ -13,6 +13,8 @@
     ".": "./src/index.js",
     "./sound": "./src/sound.js",
     "./precipitation": "./src/precipitation.js",
+    "./runoff": "./src/runoff.js",
+    "./rain-skin": "./src/rain-skin.js",
     "./weather": "./src/weather.js",
     "./shadow-gpu": "./src/gpu/shadow.js"
   },

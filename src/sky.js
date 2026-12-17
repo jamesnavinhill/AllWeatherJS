@@ -68,7 +68,7 @@ export async function createWeatherSky({scene,renderer,camera,quality='medium',f
     sky:rig.sky,
     shadowUniforms:rig.shadow.uniforms,
     reflection:rig.reflection,
-    invalidateHistory(){rig?.invalidateHistory()},
+    invalidateHistory(options){rig?.invalidateHistory(options?.releaseTargets===true)},
     stats(){return rig?rig.stats():finalStats},
     setCamera(next){
       if(!rig)throw new Error('Sky already disposed');

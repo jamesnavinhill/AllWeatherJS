@@ -1,4 +1,7 @@
-import {BufferGeometry,Float32BufferAttribute,InstancedBufferGeometry,InstancedBufferAttribute} from 'three';
+import {
+  BufferGeometry,Float32BufferAttribute,InstancedBufferGeometry,InstancedBufferAttribute,
+  DataTexture,LinearFilter,RGFormat
+} from 'three';
 
 export const lake=-106;
 const sin=Math.sin,cos=Math.cos,pi=Math.PI;
@@ -103,4 +106,31 @@ export function firs(far=false){
   g.setAttribute('grain',new InstancedBufferAttribute(new Float32Array(grain),3));
   g.setIndex(indices);g.instanceCount=roots.length/4;
   return g;
+}
+
+// Coverage of the actual stands at the foot of the trees. The same
+// non-linear mapping at lookup gives the nearest trees most of the texels.
+export function treeCover(...stands){
+  const size=1024,bytes=new Uint8Array(2*size*size);
+  const project=x=>size*(.5+.67*x/(310+Math.abs(x)))-.5;
+  for(const geometry of stands){
+    const roots=geometry.attributes.root.array;
+    for(let i=0;i<roots.length;i+=4){
+      const x=roots[i],z=roots[i+2],h=roots[i+3];
+      if(x*x+z*z>720*720)continue;
+      const px=project(x),pz=project(z);
+      const rx=Math.max(.82,project(x+.29*h)-px),rz=Math.max(.82,project(z+.29*h)-pz);
+      for(let j=Math.ceil(pz-rz);j<=pz+rz;j++)for(let k=Math.ceil(px-rx);k<=px+rx;k++){
+        const q=((j-pz)/rz)**2+((k-px)/rx)**2;
+        if(q>1)continue;
+        const idx=2*(j*size+k);
+        const density=(1-q)*(1-q);
+        bytes[idx]=255-(255-bytes[idx])*(1-.94*density);
+        bytes[idx+1]=Math.max(bytes[idx+1],Math.min(255,12.75*h*(1-q)));
+      }
+    }
+  }
+  const map=new DataTexture(bytes,size,size,RGFormat);
+  map.magFilter=map.minFilter=LinearFilter;map.needsUpdate=true;
+  return map;
 }

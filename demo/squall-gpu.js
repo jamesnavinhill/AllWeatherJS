@@ -1,0 +1,25 @@
+import {NodeMaterial} from 'three/webgpu';
+import {
+  attribute,uniform,varying,uv,wgslFn,vec4,cameraProjectionMatrix,cameraViewMatrix
+} from 'three/tsl';
+import {assembleSkyShader} from '../src/gpu/assemble.js';
+
+// Reuse both GLSL functions on the GPU path. The vertex result carries
+// an opacity alongside its world position, interpolated into the fragment.
+export function gpuSpray(u,flight,paint){
+  const material=new NodeMaterial();
+  function stage(source,name,inputs){
+    const {wgsl,controls}=assembleSkyShader('varying vec2 uvSky;\n'+source,name);
+    return wgslFn(wgsl)(uv(),...controls.map(({name,type})=>inputs[name]??uniform(u[name].value,type)));
+  }
+  const position=stage(flight+`
+    uniform vec4 grain;
+    void main(){gl_FragColor=positionInAir(grain,uvSky);}
+  `,'airborne',{grain:attribute('grain','vec4')});
+  material.vertexNode=cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(position.xyz,1));
+  material.fragmentNode=stage(paint+`
+    uniform float airAlpha;
+    void main(){gl_FragColor=paintAir(uvSky,airAlpha);}
+  `,'airborneColour',{airAlpha:varying(position.w)});
+  return material;
+}

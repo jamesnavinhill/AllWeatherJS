@@ -29,6 +29,25 @@ An ESM-aware bundler needs to resolve worker and audio URLs relative to their so
 
 Pass a new perspective camera with `sky.setCamera(next)` before its first update. Use `sky.invalidateHistory()` for an edit that should discard earlier samples. Simultaneous independent views need separate sky controllers and a way to isolate their background meshes. A single background is not a stereo or cubic capture. To remove it, call `sky.dispose()`. This releases its passes, textures and render targets. Dispose the renderer separately.
 
+When replacing a scene that used the shared reflection and shadow maps,
+`sky.invalidateHistory({ releaseTargets: true })` also disposes the resolved
+sky and cloud shadow target allocations. Keep the existing uniform references
+and call `sky.update` before using them again. For a clock edit or a camera
+cut, `sky.invalidateHistory()` retains the allocations.
+
+### Local mist
+
+The root export `localAirGLSL` supplies fragment helpers for a short segment
+between eye and surface. `awMistDepth(distanceMetres, heightChange, density, falloff)`
+integrates extinction from the eye. Height change is signed in metres. Density
+and height falloff are in inverse metres. Zero falloff gives homogeneous fog.
+
+`awAirColour(surface, ambient, beam, mu, depth, visibility)` combines linear
+colours with that optical depth. Supply the cosine between the view ray and
+light direction as `mu`, and the lit fraction of optical depth in the range
+0–1 as `visibility`. The host supplies occlusion, world-space positions and
+depth reconstruction for its own projection. The shader string binds no textures.
+
 ## Resolution and cost
 
 | Quality | Maximum trace height | Primary steps while moving | Light samples per occupied step | Shadow width |

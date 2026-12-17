@@ -1,30 +1,51 @@
 import * as T from 'three';
+import {createGlass} from './weather-glass.js';
+import {makeMaterials} from './plant.js';
+import {createSquall,gust} from './squall.js';
 import {createWeather,createWeatherSky,createPrecipitation,createWeatherSound,presets} from '../src/index.js';
-import {initialWeather} from './start.js';
-import {createValley} from './valley.js';
+import {moments,initialScene,viewLink} from './start.js';
 
 const $=id=>document.getElementById(id);
-const canvas=$('sky'),status=$('status');
+let canvas=$('sky');
+const status=$('status');
+let glass,squall;
 const quiet=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const small=matchMedia('(max-width: 760px)').matches;
 const search=new URLSearchParams(location.search);
+const original=location.href;
 const requestedQuality=search.get('quality');
-const options={...initialWeather(search),pitch:.19,
+const options={...initialScene(search),
   quality:['low','medium','high'].includes(requestedQuality)?requestedQuality:small?'medium':'high'};
-const homeYaw=()=>Math.max(0,1.39-innerWidth/Math.max(1,innerHeight))*.266;
+let theme=options.season,curated=options.curated;
+const shot=()=>moments[theme];
+const homeYaw=()=> (shot()?.yaw??0)+Math.max(0,1.39-innerWidth/Math.max(1,innerHeight))*(shot()?.adjust??.266);
+const homePitch=()=>shot()?.pitch??.19;
 let home=homeYaw();
 let quality=options.quality,playing=!quiet&&!search.has('paused'),rate=1,dirty=true;
 let audio,context,active=false;
-let renderer,sky,precipitation,weather,valley;
+let renderer,sky,precipitation,weather,valley,woodland,view;
+let revision=0,disposed=false;
 const scene=new T.Scene();
 const camera=new T.PerspectiveCamera(52,1,.08,40000);
 const right=new T.Vector3();
 camera.position.set(0,52,0);
 camera.rotation.order='YXZ';
-camera.rotation.set(options.pitch,home,0,'YXZ');
+camera.rotation.set(homePitch(),home,0,'YXZ');
 const pad=n=>String(n).padStart(2,'0');
 function indicator(element,value){
   element.setAttribute('aria-pressed',String(value));
+}
+function choose(id,value){
+  const element=$(id);
+  element.dataset.value=value??'';
+  for(const button of element.querySelectorAll('button'))indicator(button,button.dataset.value===value);
+}
+function connect(id,select){
+  const group=$(id);
+  group.addEventListener('click',e=>{
+    const button=e.target.closest('button');
+    if(button&&group.contains(button))select(button.dataset.value);
+  });
 }
 function message(text){
   status.hidden=false;status.textContent=text;
@@ -36,7 +57,8 @@ function change(){
 function slider(id,value,text){
   const el=$(id);
   if(+el.value!==value)el.value=value;
-  el.style.setProperty('--level',100*value/el.max+'%');
+  if(el.getAttribute('aria-valuetext')===text)return;
+  (id==='hour'?el.parentNode:el).style.setProperty('--level',100*value/el.max+'%');
   el.setAttribute('aria-valuetext',text);
   const out=$(id+'-value');
   if(out.value!==text)out.value=text;
@@ -49,47 +71,169 @@ function clock(){
 }
 const fmt=(name,num)=>name==='speed'?num.toFixed(1)+' m/s':Math.round(num)+'%';
 const channels=['clouds','speed','rain','fog'];
-let frozen=false,thunder=0;
-function controls(name){
-  const p=presets[name];
-  frozen=name==='snow';thunder=p.storm;
+let frozen=false,preset;
+const edited=new Set();
+function controls(name,patch={}){
+  const p={...presets[name],...(curated?shot().weather:null),...patch};
+  frozen=name==='snow';preset=name;
   $('phase').textContent=frozen?'Snow':'Rain';
-  $('preset').value=name;
-  $('sunshine').style.display=p.clouds<.47?'':'none';
+  edited.clear();
+  for(const key of Object.keys(patch))if(key!=='storm')edited.add(key);
+  choose('preset',edited.size||curated?null:name);
+  choose('moments',curated&&!edited.size?theme:null);
   for(const key of channels){
     const value=key==='speed'?p.speed:Math.round((key==='rain'&&frozen?p.snow:p[key])*100);
     slider(key,value,fmt(key,value));
   }
-  $('quality').value=quality;
+  choose('quality',quality);
   clock();
 }
-function createSimulation(){
-  weather=createWeather({preset:options.preset,seed:2885,hour:options.hour,north:60,day:236,transition:1.55,
-    season:0,timeScale:6,flashes:!quiet,
+function createSimulation(settings=options){
+  const {season,preset,hour,edits={}}=settings;
+  theme=season;curated=settings.curated;
+  const scene=shot();
+  const start=curated||Object.keys(edits).length?
+    {...presets[preset],...(curated?scene.weather:null),...edits}:preset;
+  weather=createWeather({preset:start,seed:scene?.seed??2885,hour,north:scene?.north??60,
+    day:scene?.day??236,transition:1.55,season:scene?.season??0,timeScale:6,flashes:!quiet,
     onLightning:flash=>{
       if(!active)return;
       right.setFromMatrixColumn(camera.matrixWorld,0);
       audio.lightning(flash,camera.position,right);
     }});
+  if(curated)for(const key of ['leafWater','wetness','snowCover']){
+    if(scene[key]!==undefined&&(key==='snowCover'||edits.rain===undefined))weather.state[key]=scene[key];
+  }
+  if(edits.snow!==undefined)weather.state.snowCover=edits.snow;
+  controls(preset,edits);
 }
-function detail(level){
-  const old=precipitation;
-  quality=level;
-  precipitation=createPrecipitation({scene,quality,seed:182,groundAt:valley.groundAt});
-  old?.dispose();
-  size();
+function particles(owner,forest,level){
+  // The overlook eye is at 52 m and the local ridge never exceeds 47 m.
+  // Its snow volume ends at 47.75 m, so flakes need no terrain queries.
+  const overhead=frozen&&!forest;
+  const settings=forest?owner.precipitation:{seed:182,
+    volume:overhead?{radius:10.2,above:5.7,below:4.25}:undefined};
+  const next=createPrecipitation({scene,quality:level,groundAt:overhead?undefined:owner.groundAt,
+    snowDensity:frozen?6:1,...settings});
+  squall.attach(next.group);
+  precipitation?.dispose();
+  precipitation=next;
 }
-function size(){
+function selectMoment(season){
+  const {preset,hour}=moments[season];
+  createSimulation({season,preset,hour,curated:true});
+  woodland?.reset();
+  particles(woodland??valley,!!woodland,quality);
+  sky.invalidateHistory();
+  size(true);
+  previous=undefined;
+  panel(false);
+  change();share();
+}
+
+// Commit a shareable moment only on user actions, never on a clock tick.
+function share(){
+  const url=new URL(viewLink(location.href,view)),params=url.searchParams;
+  if(theme)params.set('season',theme);else params.delete('season');
+  if(curated)params.delete('preset');else params.set('preset',preset);
+  params.set('time',$('hour-value').value);
+  if(playing)params.delete('paused');
+  else params.set('paused','');
+  if(search.has('quality')||quality!==options.quality)params.set('quality',quality);
+  else params.delete('quality');
+  for(const id of [...channels,'snow'])params.delete(id);
+  // A winter morning can have deep old snow and just a few fresh flakes.
+  // Only an explicit change of the snow slider should replace that cover.
+  for(const id of edited)params.set(id,$(id==='snow'?'rain':id).value);
+  history.replaceState(null,'',url);
+}
+function size(place=false){
+  glass?.refresh();
   const ratio=Math.min(devicePixelRatio,quality==='high'?1.5:quality==='medium'?1.25:1);
   renderer.setPixelRatio(ratio);
-  renderer.setSize(innerWidth,innerHeight,false);
+  renderer.setSize(Math.max(1,innerWidth),Math.max(1,innerHeight),false);
   const yaw=homeYaw();
-  camera.rotation.y+=yaw-home;
-  home=yaw;
   camera.aspect=Math.max(1,innerWidth)/Math.max(1,innerHeight);
-  camera.fov=camera.aspect<1?63:52;
-  camera.updateProjectionMatrix();
+  if(woodland){
+    if(place)woodland.position(camera,view);
+    else woodland.fit(camera,view);
+  }else{
+    camera.near=.08;
+    camera.fov=camera.aspect<1?63:52;
+    if(place){
+      camera.position.set(0,52,0);
+      camera.rotation.set(homePitch(),yaw,0,'YXZ');
+    }else camera.rotation.y+=yaw-home;
+    camera.updateProjectionMatrix();
+    valley?.place(theme,camera,yaw,quality);
+  }
+  home=yaw;
   change();
+}
+
+// Keep the old view usable during the lazy import. Only the last request
+// can take ownership of the camera, particles and render loop.
+async function selectView(next,level,restore=false){
+  const ticket=++revision,forest=next!=='valley';
+  const replace=forest?(!woodland||level!==quality):!valley;
+  const place=restore||next!==view,leavingValley=forest&&!!valley;
+  let candidate;
+  choose('view',next);
+  choose('quality',level);
+  canvas.setAttribute('aria-busy','true');
+  try{
+    if(replace){
+      if(forest){
+        const {createWoodland}=await import('./woodland/index.js');
+        if(ticket!==revision)return;
+        candidate=await createWoodland(scene,renderer,level);
+      }else{
+        const [{createValley},native,post,plant]=await Promise.all([import('./valley.js'),
+          renderer.isWebGPURenderer?import('./valley-gpu.js'):null,
+          renderer.isWebGPURenderer?import('./lens-gpu.js'):null,makeMaterials(renderer)]);
+        if(ticket!==revision)return;
+        candidate=createValley(scene,sky,native?.valleyMaterial,renderer,post?.gpuMaterial,plant);
+      }
+    }
+    if(ticket!==revision){candidate?.dispose();return}
+    if(restore)createSimulation();
+    if(replace||restore||level!==quality)particles(candidate??woodland??valley,forest,level);
+    if(replace){
+      glass?.attach(candidate.surface);
+      valley?.dispose();
+      woodland?.dispose();
+      valley=forest?undefined:candidate;
+      woodland=forest?candidate:undefined;
+      candidate=undefined;
+    }
+    view=next;quality=level;
+    if(restore){
+      choose('quality',quality);
+      woodland?.reset();
+      speed(1);glass?.reset();
+      pause(quiet||search.has('paused'));
+    }
+    // Older Three WebGPU versions retain disposed valley bindings on the
+    // sky textures until those targets are released as well.
+    sky.invalidateHistory({releaseTargets:leavingValley&&renderer.isWebGPURenderer});
+    size(place);
+    previous=undefined;
+    canvas.dataset.view=view;
+    const button=$('view').querySelector('[aria-pressed=true]');
+    canvas.setAttribute('aria-label',button.title+'. Drag to look around.');
+    if(restore)history.replaceState(null,'',original);
+    else if(canvas.dataset.ready)share();
+  }catch(error){
+    candidate?.dispose();
+    if(ticket!==revision)return;
+    if(!view)throw error;
+    choose('view',view);
+    choose('quality',quality);
+    console.error(error);
+    message('Could not load this view. Try again.');
+  }finally{
+    if(ticket===revision)canvas.removeAttribute('aria-busy');
+  }
 }
 function pause(value){
   playing=!value;
@@ -106,38 +250,56 @@ function speed(value){
 }
 function panel(value){
   $('open').setAttribute('aria-expanded',String(value));
-  if(value)$('preset').focus();
+  $('panel').hidden=!value;
+  if(value)($('preset').querySelector('[aria-pressed=true]')??$('preset').querySelector('button')).focus({preventScroll:true});
 }
 function reset(){
-  createSimulation();
-  sky.invalidateHistory();
-  detail(options.quality);
-  camera.rotation.set(options.pitch,home,0,'YXZ');
-  speed(1);controls(options.preset);change();
+  return selectView(options.view,options.quality,true);
 }
 function bind(){
-  $('preset').onchange=e=>{
-    const name=e.target.value;
+  connect('view',name=>{panel(false);selectView(name,$('quality').dataset.value)});
+  connect('quality',level=>selectView($('view').dataset.value,level));
+  connect('moments',selectMoment);
+  connect('preset',name=>{
+    const phaseChange=frozen!==(name==='snow');
+    curated=false;
     weather.set(name,{immediate:!playing});
-    if(!playing)sky.invalidateHistory();
-    controls(name);change();
-  };
+    if(!playing){
+      const {rain,snow}=presets[name];
+      Object.assign(weather.state,{wetness:rain,leafWater:rain,snowCover:snow});
+      sky.invalidateHistory();woodland?.reset();
+    }
+    controls(name);
+    if(phaseChange||!playing)particles(woodland??valley,!!woodland,quality);
+    change();share();
+  });
   for(const id of channels)$(id).oninput=e=>{
     const value=+e.target.value;
     slider(id,value,fmt(id,value));
-    $('preset').value='custom';
-    if(id==='clouds')$('sunshine').style.display=value<47?'':'none';
-    const patch={[id==='rain'&&frozen?'snow':id]:value/(id==='speed'?1:100)};
-    if(id==='rain'&&!frozen)patch.storm=thunder*value/100;
+    if(!edited.size){choose('preset',null);choose('moments',null)}
+    const key=id==='rain'&&frozen?'snow':id;
+    edited.add(key);
+    const patch={[key]:value/(id==='speed'?1:100)};
+    if(id==='rain'&&!frozen)patch.storm=presets[preset].storm*value/100;
     weather.set(patch,{immediate:true});
+    // Scrubbing previews both the air and the settled cover immediately.
+    // Unattended weather transitions still accumulate and thaw over time.
+    if(patch.snow!==undefined)weather.state.snowCover=patch.snow;
+    if(patch.rain!==undefined){
+      const s=weather.state;
+      s.wetness=playing?Math.max(s.wetness,patch.rain):patch.rain;
+      s.leafWater=playing?Math.max(s.leafWater,patch.rain):patch.rain;
+      if(!playing)woodland?.reset();
+    }
+    if(!playing&&id==='rain'&&!value&&precipitation.stats.impacts)particles(woodland??valley,!!woodland,quality);
     change();
   };
-  $('hour').oninput=e=>{weather.setHour(+e.target.value/60);clock();change()};
-  $('quality').onchange=e=>detail(e.target.value);
+  for(const id of [...channels,'hour'])$(id).onchange=share;
+  $('hour').oninput=e=>{weather.setHour(+e.target.value/60);sky.invalidateHistory();clock();change()};
   $('reset').onclick=reset;
-  $('open').onclick=()=>panel(true);
+  $('open').onclick=()=>panel($('panel').hidden);
   $('close').onclick=()=>{panel(false);$('open').focus()};
-  $('play').onclick=()=>pause(playing);
+  $('play').onclick=()=>{pause(playing);share()};
   $('rate').onclick=()=>speed(rate===1?2:rate===2?4:rate===4?.5:1);
   $('sound').onclick=async()=>{
     $('sound').disabled=true;
@@ -178,7 +340,7 @@ function bind(){
   });
   canvas.addEventListener('pointermove',e=>{
     if(!drag||!canvas.hasPointerCapture(e.pointerId))return;
-    const gain=1.48/innerHeight;
+    const gain=1.48/innerHeight*(view==='leaf'?camera.fov/54:1);
     look(gain*(e.clientX-drag.x),gain*(e.clientY-drag.y));
     drag.x=e.clientX;drag.y=e.clientY;
   });
@@ -188,71 +350,112 @@ function bind(){
       panel(false);$('open').focus();
     }
     if(e.target!==canvas&&e.target!==document.body)return;
-    if(e.code==='Space'){e.preventDefault();pause(playing)}
+    if(e.code==='Space'){e.preventDefault();pause(playing);share()}
     if(e.key==='ArrowRight')look(-.055,0);
     if(e.key==='ArrowLeft')look(.055,0);
     if(e.key==='ArrowUp')look(0,.044);
     if(e.key==='ArrowDown')look(0,-.044);
     if(e.key==='Home')reset();
   });
-  window.addEventListener('resize',size);
-  canvas.addEventListener('webglcontextrestored',change);
+  window.addEventListener('resize',()=>size());
+  canvas.addEventListener('webglcontextrestored',()=>{woodland?.sun.invalidate();change()});
   document.addEventListener('visibilitychange',()=>{
     if(active)audio.mute(document.hidden||!playing);
     previous=undefined;change();
   });
+  window.addEventListener('pagehide',e=>{if(!e.persisted)dispose()});
 }
-let previous;
+let previous,deadline;
 function draw(dt){
-  const state=weather.update(dt,camera.position);
+  if(disposed)return;
+  // Particle interception and leaf runoff share the same bounded step,
+  // even when a slow frame at 4× spans several tenths of a second.
+  const steps=Math.max(1,Math.ceil(dt/.1)),tick=dt/steps;
+  const optics=woodland?.optics(view);
+  let state;
+  for(let i=0;i<steps;i++){
+    state=weather.update(tick,camera.position);
+    gust(state,theme);squall.advect(state,tick);
+    if(i===steps-1)break;
+    woodland?.subject.update(state,tick);
+    precipitation.update(camera,state,tick,optics);
+  }
+  glass?.update(state,camera,dt,playing);
   sky.update(state,quality);
-  valley.update(state,camera);
-  precipitation.update(camera,state,dt);
+  if(woodland)woodland.update(state,tick,theme);
+  else valley.update(state,camera,theme);
+  precipitation.update(camera,state,tick,optics);
+  squall.update(camera,state,theme,quality,optics);
   audio?.update(state);
-  renderer.render(scene,camera);
+  if(woodland)woodland.frame(camera,view);
+  else valley.frame(camera,state,theme);
   clock();
   dirty=false;
 }
 function animate(now){
+  if(document.hidden||disposed||(!dirty&&!playing)){previous=deadline=undefined;return}
+  if(previous!==undefined&&now<deadline-.5)return;
   const dt=previous===undefined?0:Math.min(.1,(now-previous)*.001);
+  const interval=1000/60;
+  deadline=previous===undefined||now-deadline>interval?now+interval:deadline+interval;
   previous=now;
-  if(!document.hidden&&(dirty||playing))draw(playing?dt*rate:0);
+  draw(playing?dt*rate:0);
+}
+function dispose(){
+  if(disposed)return;
+  disposed=true;revision++;
+  renderer.setAnimationLoop(null);
+  glass?.dispose();
+  squall?.dispose();
+  precipitation?.dispose();woodland?.dispose();valley?.dispose();sky?.dispose();
+  audio?.dispose();context?.close();
+  renderer.dispose();
 }
 async function start(){
-  const config={canvas,antialias:true,powerPreference:'high-performance'};
-  let valleyMaterial;
   if(search.get('renderer')!=='webgl'&&navigator.gpu){
-    // Probe first so a browser exposing WebGPU without a usable adapter
-    // can still open a WebGL context on the same canvas.
-    const adapter=await navigator.gpu.requestAdapter().catch(()=>null);
+    // Three can end up with a WebGL backend even after an adapter probe
+    // succeeded. Keep the original canvas free for the native GL shaders.
+    const adapter=await navigator.gpu.requestAdapter({featureLevel:'compatibility'}).catch(()=>null);
     if(adapter){
-      const {WebGPURenderer}=await import('three/webgpu');
-      renderer=new WebGPURenderer({canvas,antialias:true});
-      await renderer.init();
-      if(!renderer.backend.isWebGPUBackend)throw new Error('WebGPU initialization failed.');
-      ({valleyMaterial}=await import('./valley-gpu.js'));
+      let candidate;
+      try{
+        const {WebGPURenderer}=await import('three/webgpu');
+        candidate=new WebGPURenderer({canvas:canvas.cloneNode(),antialias:true});
+        await candidate.init();
+        if(candidate.backend.isWebGPUBackend){
+          canvas.replaceWith(candidate.domElement);
+          canvas=candidate.domElement;
+          renderer=candidate;
+        }
+      }catch(error){console.warn('Starting WebGL 2 after WebGPU initialization failed.',error)}
+      if(!renderer&&candidate?.initialized)candidate.dispose();
     }
   }
   if(!renderer){
     const {WebGLRenderer}=await import('./webgl.js');
-    renderer=new WebGLRenderer(config);
+    renderer=new WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
   }
   canvas.dataset.renderer=renderer.isWebGPURenderer?'webgpu':'webgl';
   renderer.toneMapping=T.ACESFilmicToneMapping;
   renderer.toneMappingExposure=.846;
   createSimulation();
   sky=await createWeatherSky({scene,renderer,camera});
-  valley=createValley(scene,sky,valleyMaterial);
-  detail(quality);pause(!playing);controls(options.preset);bind();
+  squall=await createSquall(renderer);
+  if(search.get('glass')!=='off')glass=await createGlass(renderer,document.querySelectorAll('.pane'),change);
+  await selectView(options.view,quality);
+  pause(!playing);bind();
+  for(const button of document.querySelectorAll('button'))button.disabled=false;
   draw(0);
   status.hidden=true;
   canvas.dataset.ready='true';
   renderer.setAnimationLoop(animate);
   if(import.meta.env.DEV&&search.has('inspect')){
-    window.inspector={renderer,scene,sky,camera,valley,get weather(){return weather},draw,pause,reset,
+    window.inspector={renderer,scene,sky,camera,get valley(){return valley},get woodland(){return woodland},
+      get view(){return view},get glass(){return glass},squall,get weather(){return weather},draw,pause,reset,dispose,
       get precipitation(){return precipitation},get audio(){return audio}};
   }
 }
+for(const button of document.querySelectorAll('button'))button.disabled=true;
 start().catch(error=>{
   console.error(error);
   status.hidden=false;

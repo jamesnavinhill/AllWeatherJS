@@ -105,7 +105,15 @@ export function createVolumeSky(scene,camera,renderer,shared,fields,backend=null
 
   return {
     uniforms,sky:display,shadow,reflection,
-    invalidateHistory:invalidate,
+    invalidateHistory(releaseTargets=false){
+      invalidate();
+      // On scene teardown, also drop the old draw bindings to the shared
+      // shadow and reflection maps. Both are refilled on the next update.
+      if(releaseTargets){
+        shadow.release();
+        latest.dispose();next.dispose();
+      }
+    },
     setCamera(nextCamera){
       if(camera===nextCamera)return;
       camera=nextCamera;

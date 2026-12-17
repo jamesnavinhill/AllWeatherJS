@@ -139,3 +139,149 @@ test('idempotent disposal releases only the owned resources and stops updates', 
   assert.equal(p.group.children.length, 0)
   assert.deepEqual(scene.children, [sibling])
 })
+
+const volume = { radius: 8, above: 5, below: 2.5 }
+
+test('rain density grows just the rain field and remains bounded', () => {
+  const normal = setup({ volume }), dense = setup({ volume, rainDensity: 3 })
+  const a = normal.p.update(normal.camera, weather, 0), b = dense.p.update(dense.camera, weather, 0)
+  assert.equal(b.budget.rain, a.budget.rain * 3)
+  assert.equal(b.budget.snow, a.budget.snow)
+  assert.equal(b.budget.impacts, a.budget.impacts)
+  assert.ok(b.rain > a.rain * 2)
+  assert.ok(b.impacts <= b.budget.impacts)
+  normal.p.dispose()
+  dense.p.dispose()
+  for (const rainDensity of [0, -1, 6.01, NaN, Infinity]) assert.throws(() => setup({ rainDensity }))
+})
+
+test('a change of camera shutter alters the streak but preserves its leading edge', () => {
+  const { camera, p } = setup({ volume, exposure: .004, dropDiameters: [.002, .002], snowDensity: 2 })
+  const optics = { focus: 1, height: 1080, aperture: 0, maxRadius: 16 }
+  const rain = p.group.children[3]
+  p.update(camera, weather, 0, optics)
+  const leading = m => [0, 1, 2].map(j => m[j + 12] - .5 * m[j + 4])
+  const a = rain.instanceMatrix.array.slice(0, 16)
+  p.update(camera, weather, 0, { ...optics, exposure: .012 })
+  const b = rain.instanceMatrix.array
+  assert.ok(rain.count > 30 && a[5] > 0)
+  near(a[5] * 3, b[5])
+  for (const [j, value] of leading(a).entries()) near(value, leading(b)[j])
+  p.update(camera, weather, 0, optics)
+  near(a[5], b[5])
+  for (const exposure of [0, -1, NaN, Infinity]) {
+    assert.throws(() => p.update(camera, weather, 0, { ...optics, exposure }), RangeError)
+  }
+  p.dispose()
+})
+
+test('paused particles use their own axial distance and pupil for blur', () => {
+  const { camera, p } = setup({ quality: 'high', volume, exposure: .0046, ringAt: () => false })
+  const optics = { focus: .471, height: 1080, aperture: 0, maxRadius: 28 }
+  const [, , snow, rain] = p.group.children
+  p.update(camera, weather, 0, optics)
+  const sharp = rain.instanceMatrix.array.slice(), crisp = rain.geometry.attributes.color.array.slice()
+  const cold = snow.instanceMatrix.array.slice()
+  const { rain: count, rings } = p.update(camera, weather, 0, { ...optics, aperture: .014 })
+  assert.equal(rings, 0)
+  const back = camera.matrixWorld.elements
+  const width = (m, j) => Math.hypot(m[j], m[j + 1], m[j + 2])
+  let widened = 0
+  for (let i = 0; i < count; i++) {
+    const j = i * 16, m = rain.instanceMatrix.array
+    const z = (back[12] - m[j + 12]) * back[8] + (back[13] - m[j + 13]) * back[9] +
+      (back[14] - m[j + 14]) * back[10]
+    const expected = Math.min(56 * z / (.5 * 1080 * camera.projectionMatrix.elements[5]), .014 * Math.abs(1 - z / .471))
+    assert.ok(width(m, j) + .000001 >= Math.max(width(sharp, j), expected))
+    assert.deepEqual(m.subarray(j + 12, j + 15), sharp.subarray(j + 12, j + 15))
+    if (width(m, j) > width(sharp, j) + .00001) {
+      widened++
+      assert.ok(rain.geometry.attributes.color.getW(i) < crisp[4 * i + 3])
+    }
+  }
+  assert.ok(widened > count * .9)
+  assert.ok(width(snow.instanceMatrix.array, 16 * p.stats.powder) > width(cold, 16 * p.stats.powder))
+  const soft = rain.material.map
+  p.update(camera, weather, 0)
+  assert.notEqual(rain.material.map, soft)
+  let disposed = 0
+  soft.addEventListener('dispose', () => disposed++)
+  for (const bad of [{ focus: 0 }, { height: 0 }, { aperture: -.01 }, { maxRadius: NaN }]) {
+    assert.throws(() => p.update(camera, weather, 0, { ...optics, ...bad }), RangeError)
+  }
+  p.dispose()
+  assert.equal(disposed, 1)
+})
+
+test('local rain and snow fill the smaller volume with the same capacity and a shorter streak', () => {
+  const { camera, p } = setup({ volume, exposure: .009 })
+  const control = setup()
+  const state = p.update(camera, weather, 0)
+  control.p.update(camera, weather, 0)
+  assert.equal(state.budget, control.p.stats.budget)
+  assert.ok(state.snow > 30 && state.rain > 30)
+  for (const mesh of p.group.children.slice(2)) {
+    const rain = mesh === p.group.children[3]
+    for (let i = rain ? 0 : state.powder; i < mesh.count; i++) {
+      const m = mesh.instanceMatrix.array, j = 16 * i
+      const x = m[j + 12] - (rain ? .5 * m[j + 4] : 0)
+      const y = m[j + 13] - (rain ? .5 * m[j + 5] : 0)
+      const z = m[j + 14] - (rain ? .5 * m[j + 6] : 0)
+      assert.ok(Math.max(Math.abs(x), Math.abs(z)) <= 8 && y >= -.9 && y <= 6.6)
+      if (rain) assert.ok(m[j + 5] >= 10.8 * .009 && m[j + 5] <= 19 * .009)
+    }
+  }
+  p.dispose()
+  control.p.dispose()
+  for (const options of [{ volume: { above: 0 } }, { ringAt: 1 }, { exposure: NaN }, { exposure: 0 }]) {
+    assert.throws(() => setup(options))
+  }
+})
+
+test('a changing water boundary fits the full ring without affecting spray or snow', () => {
+  let boundary = -Infinity, samples = 0
+  const { camera, p } = setup({ volume, quality: 'high',
+    ringAt(x, z) { samples++; return x + .5 * z < boundary } })
+  const state = p.update(camera, weather, 0)
+  const jets = state.splashes, flakes = state.snow, powder = state.powder
+  assert.ok(jets > 0 && samples > 0 && state.rings === 0)
+  boundary = Infinity
+  p.update(camera, weather, 0)
+  const all = state.rings
+  assert.ok(all > 0)
+  boundary = -1
+  p.update(camera, weather, 0)
+  assert.ok(state.rings > 0 && state.rings < all)
+  const mesh = p.group.children[0]
+  for (let i = 0; i < mesh.count; i++) {
+    const m = mesh.instanceMatrix.array, j = 16 * i
+    const radius = .5 * Math.hypot(m[j], m[j + 2])
+    assert.ok(m[j + 12] + .5 * m[j + 14] + radius * Math.hypot(1, .5) < boundary)
+  }
+  assert.equal(state.splashes, jets)
+  assert.equal(state.snow, flakes)
+  assert.equal(state.powder, powder)
+  p.dispose()
+})
+
+test('local contact budgets avoid a jet gap on startup and immediately after a teleport', () => {
+  for (const fps of [25, 30, 60, 90, 120]) {
+    const { camera, p } = setup({ volume, exposure: .009, quality: 'high',
+      groundAt: () => 0, ringAt: () => false })
+    const w = { rain: 1, windX: 4, windZ: -1, wetness: 1 }
+    for (const x of [0, 60]) {
+      camera.position.x = x
+      for (let i = 0; i < .55 * fps; i++) {
+        const state = p.update(camera, w, 1 / fps)
+        assert.ok(state.rain > 40 && state.splashes > 0)
+        assert.equal(state.rings, 0)
+        assert.ok(state.impacts <= state.budget.impacts)
+        const splash = p.group.children[1]
+        for (let k = 0; k < splash.count; k++) {
+          assert.ok(Math.abs(splash.instanceMatrix.array[16 * k + 12] - x) < 8.04)
+        }
+      }
+    }
+    p.dispose()
+  }
+})

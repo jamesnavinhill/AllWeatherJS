@@ -2,7 +2,7 @@
 // production build. No WebGPU emulation or GL substitution in a native run.
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
-import {chromium} from 'playwright';
+import {launchChromium} from './chromium.mjs';
 import {createServer,preview} from 'vite';
 
 const flags=new Set(process.argv.slice(2));
@@ -17,19 +17,11 @@ let browser;
 try{
   if(!production)await server.listen();
   const url=server.resolvedUrls.local[0]+'?renderer='+renderer+'&quality=low';
-  const args=[];
-  if(gpu){
-    args.push('--enable-unsafe-webgpu');
-    if(process.platform==='linux')args.push('--enable-features=Vulkan');
-  }
-  if(flags.has('--software')){
-    args.push('--enable-unsafe-swiftshader','--use-angle=swiftshader');
-    if(gpu)args.push('--use-vulkan=swiftshader','--disable-vulkan-surface');
-  }
-  browser=await chromium.launch({args});
+  browser=await launchChromium({gpu,software:flags.has('--software')});
   const page=await browser.newPage({viewport:{width:1056,height:624},deviceScaleFactor:.625,reducedMotion:'reduce'});
   page.setDefaultTimeout(75000);
-  const errors=[],warnings=[];
+  const errors=[],warnings=[],modules=[];
+  page.on('request',req=>{if(req.resourceType()==='script')modules.push(new URL(req.url()).pathname)});
   page.on('pageerror',error=>errors.push(error.message));
   page.on('console',message=>{
     if(message.type()==='error')errors.push(message.text());
@@ -39,67 +31,142 @@ try{
     if(response.status()>=400)errors.push(response.status()+' '+response.url());
   });
   const control=id=>page.locator('#'+id);
+  const group=id=>control(id);
+  const button=(id,value)=>group(id).locator(`button[data-value="${value}"]`);
   const click=id=>control(id).click();
-  const input=(id,value)=>control(id).evaluate((el,n)=>{
-    el.value=n;el.dispatchEvent(new Event('input',{bubbles:true}));
-  },String(value));
-  const attr=(id,name)=>control(id).getAttribute(name);
   const text=id=>control(id).textContent();
-  const idle=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  const attr=(id,name)=>control(id).getAttribute(name);
+  const active=async id=>{
+    const selected=group(id).locator('button[aria-pressed="true"]');
+    return await selected.count()?selected.first().getAttribute('data-value'):null;
+  };
+  const choose=async(id,value)=>{
+    await button(id,value).click();
+    await page.waitForFunction(({id,value})=>{
+      const el=document.getElementById(id);
+      return el?.dataset.value===value&&
+        el.querySelector('button[aria-pressed="true"]')?.dataset.value===value;
+    },{id,value},{timeout:20000});
+  };
+  const input=async(id,value)=>{
+    await control(id).evaluate((el,n)=>{
+      el.value=n;
+      el.dispatchEvent(new Event('input',{bubbles:true}));
+      el.dispatchEvent(new Event('change',{bubbles:true}));
+    },String(value));
+  };
+  const idle=()=>page.evaluate(async()=>{
+    await document.fonts.ready;
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  });
   const shot=async()=>{
+    await page.mouse.move(1054,622);
     await idle();
-    return page.screenshot({clip:{x:52,y:78,width:512,height:274}});
+    return page.screenshot({clip:{x:52,y:78,width:512,height:274},animations:'disabled'});
+  };
+  const waitView=view=>page.waitForFunction(value=>{
+    const sky=document.getElementById('sky');
+    return sky.dataset.view===value&&sky.dataset.ready&&!sky.hasAttribute('aria-busy');
+  },view,{timeout:75000});
+  const selectView=async view=>{await choose('view',view);await waitView(view)};
+  const openPanel=async()=>{
+    if(!(await control('panel').isVisible())){
+      await click('open');
+      await page.waitForFunction(()=>!document.getElementById('panel').hidden,null,{timeout:15000});
+    }
+  };
+  const closePanel=async()=>{
+    if(await control('panel').isVisible()){
+      await click('close');
+      await page.waitForFunction(()=>document.getElementById('panel').hidden,null,{timeout:15000});
+    }
+  };
+  const reset=async view=>{
+    await click('reset');
+    await waitView(view);
+    await idle();
   };
   await page.goto(url,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>document.querySelector('#sky[data-ready]')||
-    document.querySelector('#status').textContent.startsWith('Could not'));
+    document.querySelector('#status').textContent.startsWith('Could not'),null,{timeout:75000});
+  const defaultTime=await text('hour-value');
+
+  // The valley starts in autumn. The three groups expose pressed buttons.
+  assert.equal(await page.url(),url);
+  assert.equal(await page.title(),'AllWeatherJS');
   assert.equal(await attr('sky','data-renderer'),renderer);
   assert.equal(await attr('sky','data-ready'),'true',await text('status'));
   assert.equal(await attr('play','aria-pressed'),'false');
-  assert.equal(await text('hour-value'),'17:40');
-  assert.equal(await control('preset').inputValue(),'fair');
-  assert.equal(await control('quality').inputValue(),'low');
-  assert.ok(await control('panel').isVisible());
-  assert.equal(await page.locator('header a').getAttribute('href'),'https://github.com/maxliebscher/AllWeatherJS');
+  assert.match(defaultTime,/^(?:[01]\d|2[0-3]):[0-5]\d$/,'Default solar time should be valid');
+  assert.equal(await active('view'),'valley');
+  assert.equal(await active('moments'),'autumn');
+  assert.equal(await active('preset'),null,'The curated autumn scene should not select a generic preset');
+  assert.equal(await active('quality'),'low');
+  assert.ok(Number.parseFloat(await text('clouds-value'))>=0&&Number.parseFloat(await text('clouds-value'))<=100);
+  assert.ok(Number.parseFloat(await text('speed-value'))>=0&&Number.parseFloat(await text('speed-value'))<=36);
+  assert.equal(await attr('speed','max'),'36');
+  assert.equal(await page.locator('select').count(),0,'The button interface must not retain native select controls');
+  assert.equal(await group('view').locator('button').count(),3);
+  assert.equal(await group('moments').locator('button').count(),4);
+  assert.equal(await group('quality').locator('button').count(),3);
+  assert.equal(await group('preset').locator('button').count(),8);
+  assert.equal(await control('panel').isVisible(),false);
+  assert.ok(await control('open').isVisible());
+  assert.ok(await control('sound').isVisible());
+
   const first=await shot();
   assert.ok(first.length>5000,'No detail rendered in the sky');
-  assert.deepEqual(await shot(),first,'A paused sky should be still');
+  assert.ok((await shot()).equals(first),'A paused sky should be still');
   await input('hour',1357);
   assert.equal(await text('hour-value'),'22:37');
   const dark=await shot();
   assert.ok(!first.equals(dark),'Changing solar time should change the view');
-  await click('reset');
-  await page.mouse.move(165,178);await page.mouse.down();
-  await page.mouse.move(354,219,{steps:2});await page.mouse.up();
+  await reset('valley');
+  assert.equal(await text('hour-value'),defaultTime);
+  assert.equal(await active('moments'),'autumn');
+  assert.ok((await shot()).equals(first),'Reset should restore the default valley autumn frame');
+
+  const box=await control('sky').boundingBox();
+  const x=box.x+box.width*.3,y=box.y+box.height*.35;
+  await page.mouse.move(x,y);await page.mouse.down();
+  await page.mouse.move(x+189,y+41,{steps:2});await page.mouse.up();
   assert.ok(!first.equals(await shot()),'The camera did not move');
   await control('sky').press('Home');
-  await idle();
-  assert.equal(await text('hour-value'),'17:40');
+  await waitView('valley');await idle();
+  assert.equal(await text('hour-value'),defaultTime);
   await control('sky').press('ArrowUp');
   assert.ok(!first.equals(await shot()),'Keyboard camera control did not move');
+
+  // Weather presets and sliders remain live controls inside the panel.
+  await openPanel();
   for(const name of ['clear','fog','rain','storm','snow']){
-    await control('preset').selectOption(name);
+    await choose('preset',name);
     await idle();
+    assert.equal(await active('preset'),name);
     assert.equal(await text('phase'),name==='snow'?'Snow':'Rain');
   }
-  assert.equal(await text('rain-value'),'90%');
+  const presetSnow=Number.parseFloat(await text('rain-value'));
+  assert.ok(presetSnow>=0&&presetSnow<=100,'Snow preset should expose a valid precipitation amount');
   for(const [id,value,expected] of [
     ['rain',31,'31%'],['clouds',66,'66%'],['speed',8.4,'8.4 m/s'],['fog',28,'28%']
   ]){
     await input(id,value);
     assert.equal(await text(id+'-value'),expected);
-    assert.equal(await control('preset').inputValue(),'custom');
   }
-  await control('quality').selectOption('medium');await idle();
-  await click('reset');
-  assert.equal(await control('quality').inputValue(),'low');
-  assert.equal(await text('phase'),'Rain');
+  assert.equal(await active('preset'),null,'Edited weather should clear the preset state');
+  assert.equal(await active('moments'),null,'Edited weather should clear the curated moment state');
+  await choose('quality','medium');await idle();
+  assert.equal(await active('quality'),'medium');
+  await closePanel();
+  await reset('valley');
+  assert.equal(await active('quality'),'low');
+  assert.equal(await active('moments'),'autumn');
   for(const label of ['2×','4×','0.5×','1×']){
     await click('rate');
     assert.equal(await text('rate'),label);
   }
   await click('sound');
-  await page.waitForFunction(()=>!document.querySelector('#sound').disabled);
+  await page.waitForFunction(()=>!document.querySelector('#sound').disabled,null,{timeout:15000});
   assert.equal(await attr('sound','aria-pressed'),'true');
   await control('sky').press('Space');
   assert.equal(await attr('play','aria-pressed'),'true');
@@ -108,30 +175,118 @@ try{
   await click('sound');
   assert.equal(await attr('sound','aria-pressed'),'false');
 
-  for(const [width,height] of [[390,844],[320,568],[812,375]]){
+  // Navigation and seasonal buttons use the same pressed-state contract.
+  let previousMoment,previousMomentFrame;
+  for(const season of ['summer','autumn','winter','spring']){
+    await choose('moments',season);
+    assert.equal(await active('moments'),season);
+    assert.match(await text('hour-value'),/^(?:[01]\d|2[0-3]):[0-5]\d$/,'Moment time should be valid');
+    const frame=await shot();
+    assert.ok(frame.length>5000,'Moment should render a full scene');
+    if(previousMoment)assert.ok(!frame.equals(previousMomentFrame),'Changing a seasonal moment should change the view');
+    previousMoment=season;previousMomentFrame=frame;
+  }
+  await choose('moments','winter');
+  await openPanel();
+  await input('speed',29);
+  assert.equal(new URL(page.url()).searchParams.get('speed'),'29');
+  assert.equal(new URL(page.url()).searchParams.has('snow'),false,'Wind edits should preserve existing ground snow');
+  await input('rain',0);
+  const bare=await shot();
+  await input('rain',100);
+  assert.equal(new URL(page.url()).searchParams.get('snow'),'100');
+  assert.equal(await text('rain-value'),'100%');
+  assert.ok(!bare.equals(await shot()),'Scrubbing snow while paused should change the view');
+  await choose('preset','rain');
+  await input('rain',0);
+  const dry=await shot();
+  await input('rain',100);
+  assert.equal(new URL(page.url()).searchParams.get('rain'),'100');
+  assert.equal(new URL(page.url()).searchParams.has('snow'),false);
+  assert.ok(!dry.equals(await shot()),'Scrubbing rain while paused should change the view');
+  await input('hour',997);
+  await input('rain',31);
+  await input('clouds',66);
+  await input('speed',6.3);
+  await input('fog',28);
+  assert.equal(await active('preset'),null);
+  assert.equal(await text('hour-value'),'16:37');
+  await closePanel();
+  const valleyShot=await shot();
+  await selectView('grove');
+  const trail=await shot();
+  assert.ok(trail.length>5000&&!trail.equals(valleyShot),'Missing trail view');
+  assert.ok((await shot()).equals(trail),'Idle branches should stay still');
+  await selectView('leaf');
+  const leaf=await shot(),link=page.url(),params=new URL(link).searchParams;
+  assert.ok(leaf.length>5000&&!leaf.equals(trail),'Missing leaf view');
+  assert.equal(params.get('view'),'leaf');
+  assert.equal(params.get('season'),'winter');
+  assert.equal(params.get('time'),'16:37');
+  assert.equal(params.get('preset'),'rain');
+  assert.equal(params.get('rain'),'31');
+  assert.equal(params.get('clouds'),'66');
+  assert.equal(params.get('speed'),'6.3');
+  assert.equal(params.get('fog'),'28');
+  assert.ok(params.has('paused'));
+  await reset('valley');
+  assert.equal(page.url(),url,'Reset from an edited scene should restore the original default link');
+
+  // A shareable winter leaf URL restores its scene, weather and controls.
+  modules.length=0;
+  await page.goto(link,{waitUntil:'domcontentloaded'});
+  await waitView('leaf');
+  if(!production)assert.ok(!modules.some(name=>name.includes('/demo/valley.js')),'The leaf route should lazy-load without the valley mesh');
+  assert.equal(await active('view'),'leaf');
+  assert.equal(await active('moments'),null,'Custom weather edits should not select a curated moment');
+  assert.equal(await text('hour-value'),'16:37');
+  assert.equal(await text('speed-value'),'6.3 m/s');
+  assert.equal(await text('rain-value'),'31%');
+  assert.equal(await text('clouds-value'),'66%');
+  assert.equal(await text('fog-value'),'28%');
+  assert.equal(await attr('sound','aria-pressed'),'false');
+  assert.equal(await attr('play','aria-pressed'),'false');
+  assert.equal(await page.locator('select').count(),0);
+
+  // Narrow portrait, small portrait and landscape controls stay on screen.
+  for(const [width,height] of [[390,844],[320,568],[480,320],[812,375]]){
     await page.setViewportSize({width,height});await idle();
     assert.ok(await control('open').isVisible());
-    await click('open');
+    assert.ok(await group('view').isVisible());
+    const fits=await group('view').evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&r.width>50;
+    });
+    assert.ok(fits,'View buttons outside the viewport');
+    assert.equal(await page.locator('select').count(),0);
+    await openPanel();
     assert.ok(await control('panel').isVisible());
-    assert.equal(await attr('open','aria-expanded'),'true');
+    assert.ok(await group('quality').isVisible());
     const boxes=await page.evaluate(()=>['panel','clock'].map(id=>{
       const r=document.getElementById(id).getBoundingClientRect();
       return {x:r.x,y:r.y,right:r.right,bottom:r.bottom};
     }));
-    for(const box of boxes)assert.ok(box.x>=0&&box.y>=0&&box.right<=width+.01&&box.bottom<=height+.01,JSON.stringify(box));
-    assert.ok(boxes[0].bottom<=boxes[1].y);
-    await control('preset').selectOption('cloudy');
+    const viewport=page.viewportSize();
+    for(const rect of boxes)assert.ok(rect.x>=0&&rect.y>=0&&rect.right<=viewport.width+.01&&rect.bottom<=viewport.height+.01,JSON.stringify(rect));
+    assert.ok(boxes[0].bottom<=boxes[1].y,'Weather panel overlaps the playback bar');
+    await choose('preset','cloudy');
+    assert.equal(await active('preset'),'cloudy');
     await page.keyboard.press('Escape');
     assert.equal(await attr('open','aria-expanded'),'false');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'open');
-    await click('open');await click('close');
-    assert.ok(!await control('panel').isVisible());
+    await openPanel();await closePanel();
+    assert.equal(await control('panel').isVisible(),false);
   }
   await page.setViewportSize({width:1056,height:624});await idle();
-  assert.ok(await control('panel').isVisible());
+  await selectView('grove');
+  await reset('leaf');
+  assert.equal(page.url(),link);
+  assert.equal(await active('view'),'leaf');
+  assert.equal(await text('speed-value'),'6.3 m/s');
+  assert.equal(await page.locator('select').count(),0);
   assert.deepEqual(errors,[]);
   assert.deepEqual(warnings.filter(s=>/validation|shader error|device lost|context lost|uncaptured/i.test(s)),[]);
-  console.log('PASS',renderer,production?'production':'development','playback, light, presets, audio, input, 4 viewports');
+  console.log('PASS',renderer,production?'production':'development','seasonal scenes, three views, share/reset, weather extremes, quality, playback, input, 5 viewports');
   if(warnings.length)console.log('Browser warnings',Array.from(new Set(warnings)).map(s=>s.slice(0,200)));
 }finally{
   await browser?.close();

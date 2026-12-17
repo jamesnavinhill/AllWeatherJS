@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
-import { chromium } from 'playwright'
+import { launchChromium } from './chromium.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const entry = fileURLToPath(new URL('./weather-check.js', import.meta.url))
@@ -30,13 +30,7 @@ const built = await build({
 const chunks = (Array.isArray(built) ? built : [built]).flatMap(b => b.output)
 const main = chunks.find(c => c.isEntry)
 assert.ok(main && chunks.some(c => c.isDynamicEntry), 'Expected a separate native sky import')
-const args = ['--enable-unsafe-webgpu']
-if (process.platform === 'linux') args.push('--enable-features=Vulkan')
-if (process.argv.includes('--software')) {
-  args.push('--enable-unsafe-swiftshader', '--use-angle=swiftshader',
-    '--use-vulkan=swiftshader', '--disable-vulkan-surface')
-}
-const browser = await chromium.launch({ args })
+const browser = await launchChromium({ software: process.argv.includes('--software') })
 try {
   const page = await browser.newPage()
   const errors = []

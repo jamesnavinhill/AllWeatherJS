@@ -142,6 +142,29 @@ test('the public sky API preserves host targets and reuses the same moving viewp
   assert.equal(scene.children.length + targets.size, 0)
 })
 
+test('scene teardown can release both shared maps without reallocating the sky rig', async () => {
+  const renderer = recordingRenderer(), scene = new Scene(), camera = new PerspectiveCamera()
+  const sky = await createWeatherSky({ scene, renderer, camera, fields, quality: 'low' })
+  const climate = createWeather({ preset: 'rain' })
+  sky.update(climate.state)
+  sky.update(climate.update(.05, camera.position))
+  const targets = new Set(renderer.passes.map(p => p.target))
+  const released = new Set()
+  for (const target of targets) target.addEventListener('dispose', () => released.add(target))
+  sky.invalidateHistory()
+  assert.equal(released.size, 0)
+  sky.invalidateHistory({ releaseTargets: true })
+  const [shadow, raw, reflection] = renderer.passes.map(p => p.target)
+  assert.equal(released.size, 3)
+  assert.ok(released.has(shadow) && released.has(reflection) && !released.has(raw))
+  const before = renderer.passes.length
+  sky.update(climate.state)
+  assert.deepEqual(renderer.passes.slice(before).map(p => p.target), [shadow, raw, reflection])
+  assert.equal(sky.stats().history.first, 2)
+  sky.dispose()
+  assert.equal(released.size, 4)
+})
+
 test('a failed pass restores XR and the active face and mip of a host target', async () => {
   const renderer = recordingRenderer()
   const mrt = renderer.getMRT()

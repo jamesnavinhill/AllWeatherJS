@@ -4,88 +4,175 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#263a62">
-  <meta name="description" content="Watch rain cross a mountain lake. Move the sun, change the wind and listen to procedural weather for Three.js in a live WebGPU and WebGL demo.">
+  <meta name="description" content="Four seasons in a mountain valley, along a woodland trail and on a single chestnut leaf. Explore procedural weather, light and sound in Three.js.">
+  <meta property="og:title" content="AllWeatherJS">
+  <meta property="og:description" content="Four seasons, three views and one weather simulation for Three.js.">
+  <meta property="og:image" content="https://maxliebscher.github.io/AllWeatherJS/launch.jpg">
+  <meta property="og:image:alt" content="Golden evening light across an autumn valley under a storm front">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="./demo/sky.svg" type="image/svg+xml">
   <title>AllWeatherJS</title>
   <link rel="stylesheet" href="./demo/controls.css">
 </head>
 <body>
   <canvas id="sky" aria-label="Mountain valley with a live sky. Drag to look around." tabindex="0"></canvas>
+  <svg class="artwork" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <radialGradient id="gold" cx=".35" cy=".24" r=".73">
+        <stop stop-color="#fffdec"/><stop offset=".37" stop-color="#ffe881"/>
+        <stop offset=".75" stop-color="#ffbf29"/><stop offset="1" stop-color="#ce7104"/>
+      </radialGradient>
+      <radialGradient id="pearl" cx=".36" cy=".22" r=".85">
+        <stop stop-color="#fff"/><stop offset=".4" stop-color="#eafaff"/>
+        <stop offset=".74" stop-color="#96c6ef"/><stop offset="1" stop-color="#4276a4"/>
+      </radialGradient>
+      <linearGradient id="ice" x2="0" y2="1">
+        <stop stop-color="white"/><stop offset=".56" stop-color="#bffbff"/><stop offset="1" stop-color="#5ab5f4"/>
+      </linearGradient>
+      <linearGradient id="rose" x2="0" y2="1"><stop stop-color="#fff5ed"/><stop offset="1" stop-color="#f69daa"/></linearGradient>
+    </defs>
+    <symbol id="sun-icon" viewBox="0 0 40 40">
+      <g fill="url(#gold)" stroke="#ffda59" stroke-width=".38">
+        <path id="ray" d="M20 .6l1.3 7.9h-2.6zM20 39.4l1.3-7.9h-2.6z"/>
+        <use href="#ray" transform="rotate(22.5 20 20)"/><use href="#ray" transform="rotate(45 20 20)"/>
+        <use href="#ray" transform="rotate(67.5 20 20)"/><use href="#ray" transform="rotate(90 20 20)"/>
+        <use href="#ray" transform="rotate(112.5 20 20)"/><use href="#ray" transform="rotate(135 20 20)"/>
+        <use href="#ray" transform="rotate(157.5 20 20)"/>
+        <circle cx="20" cy="20" r="9.9" stroke-width=".9"/>
+      </g>
+      <path d="M13 18a7.6 7.6 0 0 1 7-5.8" fill="none" stroke="#fffde2" stroke-width="1.7" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="maple" viewBox="0 0 40 40">
+      <path d="M19.5 39l.1-9-10 1.8 1.3-4L1 20l4.8-.9-1.6-6.4 6.8 1.4 1.3-3.1 3.4 5L13.5 6l3.8 2L20 .9 23 8l3.8-2-2.4 10.1 3.8-5.1 1.3 3.1 6.8-1.4-1.5 6.4 4.1.9-9.6 7.8 1.1 4L21 30l.1 9z" fill="#f6aa53" stroke="#ffe090" stroke-width=".73"/>
+      <path d="M20 30V6m0 22L8 16m12 11 12-11m-12 12 10-3m-10 3L9 25" stroke="#99501b" stroke-width=".9" fill="none"/>
+    </symbol>
+    <symbol id="snow-icon" viewBox="0 0 40 40">
+      <g stroke="url(#ice)" stroke-linecap="round" fill="none" stroke-width="2.1">
+        <path id="crystal" d="M20 2v36m-5-32 5 5 5-5M15 34l5-5 5 5M17 13l3 3 3-3m-6 14 3-3 3 3"/>
+        <use href="#crystal" transform="rotate(60 20 20)"/><use href="#crystal" transform="rotate(120 20 20)"/>
+      </g>
+    </symbol>
+    <symbol id="bloom" viewBox="0 0 40 40">
+      <g stroke="#ffdad5" stroke-width=".6" fill="url(#rose)">
+        <path id="petal" d="M20 19Q7 7 17 2.4L20 4l3-1.6Q33 7 20 19"/>
+        <use href="#petal" transform="rotate(72 20 20)"/><use href="#petal" transform="rotate(144 20 20)"/>
+        <use href="#petal" transform="rotate(216 20 20)"/><use href="#petal" transform="rotate(288 20 20)"/>
+        <circle cx="20" cy="20" r="4.3" fill="url(#gold)" stroke="#744310" stroke-width="1.4"/>
+      </g>
+    </symbol>
+    <symbol id="cloud-icon" viewBox="0 0 40 40">
+      <g fill="url(#pearl)">
+        <path d="M8 32a6.7 6.7 0 1 1 1-13c2-9 10-11 16-6 4-1 8 3 8 8 8 1 7 11 0 11Z"/>
+        <circle cx="21" cy="20" r="9.8"/><circle cx="30" cy="24" r="7.5"/>
+        <circle cx="13" cy="23" r="7.3"/><circle cx="21" cy="26.2" r="6"/>
+      </g>
+    </symbol>
+  </svg>
   <header>
-    <h1>AllWeather<span>JS</span></h1>
-    <nav aria-label="Demo">
-      <button id="sound" type="button" aria-label="Sound" title="Enable sound" aria-pressed="false">
-        <svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2z"/><path class="off" d="m16 9 6 6m-6 0 6-6"/><path class="on" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>
-      </button>
-      <button id="full" type="button" aria-label="Fullscreen" title="Fullscreen" aria-pressed="false">
-        <svg viewBox="0 0 24 24"><path class="off" d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><path class="on" d="M3 8h5V3m8 0v5h5m0 8h-5v5m-8 0v-5H3"/></svg>
-      </button>
-      <a href="https://github.com/maxliebscher/AllWeatherJS" target="_blank" rel="noopener noreferrer">GitHub <svg viewBox="0 0 18 18"><path d="M3 15 15 3M5 3h10v10"/></svg></a>
-    </nav>
+    <h1><a href="https://github.com/maxliebscher/AllWeatherJS" target="_blank" rel="noopener noreferrer" title="AllWeatherJS on GitHub">
+      <svg viewBox="0 0 42 39" aria-hidden="true"><use href="#sun-icon" width="31" height="31" x="0" y="0"/><use href="#cloud-icon" y="6" x="7" width="36" height="36"/></svg><span>AllWeather<b>JS</b></span>
+    </a></h1>
+    <a id="trailer" href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Launch.mp4" target="_blank" rel="noopener noreferrer" aria-label="Watch launch trailer with sound, 10 seconds">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.8v10.4L13 8Z" fill="currentColor"/></svg>Trailer
+    </a>
   </header>
   <main>
-    <button id="open" class="glass" type="button" aria-controls="panel" aria-expanded="false">Weather
-      <svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
-    </button>
-    <section class="glass" id="panel" aria-labelledby="heading">
-      <div class="row heading">
-        <h2 id="heading">Weather</h2>
-        <button id="reset" type="button" aria-label="Reset weather and view" title="Reset weather and view">
-          <svg viewBox="0 0 24 24"><path d="M3 4v5h5M3 9a9 9 0 1 1 .8 8"/></svg>
-        </button>
-        <button id="close" type="button" aria-label="Close weather">
-          <svg viewBox="0 0 24 24"><path d="m5 5 14 14m-14 0L19 5"/></svg>
-        </button>
+    <section id="panel" aria-labelledby="heading" hidden>
+      <h2 id="heading">Weather</h2>
+      <button id="close" class="orb" aria-label="Close weather">
+        <svg viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></svg>
+      </button>
+      <div id="preset" role="group" aria-label="Weather preset">
+        <button data-value="clear" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 40 40"><use href="#sun-icon"/></svg><span>Clear</span></button>
+        <button data-value="fair" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 40 40"><use href="#sun-icon" width="27" height="27" x="1" y="2"/><use href="#cloud-icon" x="6" y="8" width="34" height="34"/></svg><span>Fair</span></button>
+        <button data-value="cloudy" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 40 40"><use href="#cloud-icon" width="31" height="31" x="1" y="2"/><use href="#cloud-icon" width="32" height="32" x="8" y="8"/></svg><span>Clouds</span></button>
+        <button data-value="fog" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 40 40"><path d="M3 13h31M8 18h29M2 23h29M10 28h23" fill="none" stroke="url(#ice)" stroke-width="2.4" stroke-linecap="round"/></svg><span>Mist</span></button>
+        <button data-value="drizzle" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 40 40"><use href="#cloud-icon" x="1" y="-6" width="38" height="38"/><path d="M13 29l-1 2m10-1-2 4m10-6-1 2" stroke="url(#ice)" fill="none" stroke-width="2.6" stroke-linecap="round"/></svg><span>Drizzle</span></button>
+        <button data-value="rain" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 40 40"><use href="#cloud-icon" x="1" y="-6" width="38" height="38"/><path d="M13 27l-3 6m12-6-4 9m12-9-3.5 8" stroke="url(#ice)" fill="none" stroke-width="3" stroke-linecap="round"/></svg><span>Rain</span></button>
+        <button data-value="storm" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 40 40"><use href="#cloud-icon" x="1" y="-6" width="38" height="38"/><path d="M19 19l-7 12h7l-2 8 12-14h-7l5-6Z" fill="url(#gold)" stroke="#fff4b1" stroke-width=".7"/></svg><span>Storm</span></button>
+        <button data-value="snow" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 40 40"><use href="#snow-icon"/></svg><span>Snow</span></button>
       </div>
-      <div class="row menu weather-select">
-        <svg id="symbol" viewBox="0 0 40 30" aria-hidden="true">
-          <g id="sunshine"><path d="M17 10a7 7 0 1 1 12 7M24 1v3m12 9h3M32 5l2-2M16 5l-2-2"/></g>
-          <path d="M9 26a6 6 0 1 1-1-12 8.5 8.5 0 0 1 16-1 6.5 6.5 0 1 1 1 13H9Z"/>
-        </svg>
-        <select id="preset" aria-label="Weather preset">
-          <option value="fair" selected>Fair weather</option>
-          <option value="clear">Clear sky</option>
-          <option value="cloudy">Overcast</option>
-          <option value="fog">Valley fog</option>
-          <option value="drizzle">Drizzle</option>
-          <option value="rain">Heavy rain</option>
-          <option value="storm">Thunderstorm</option>
-          <option value="snow">Snowfall</option>
-          <option value="custom" hidden>Custom</option>
-        </select>
-        <svg viewBox="0 0 20 20"><path d="m3 7 7 7 7-7"/></svg>
+      <div class="sliders">
+        <label for="clouds">Clouds</label>
+        <input id="clouds" type="range" min="0" max="100" step="1" value="42">
+        <output id="clouds-value" for="clouds">42%</output>
+        <label for="speed">Wind</label>
+        <input id="speed" type="range" min="0" max="36" step="0.1" value="4.6">
+        <output id="speed-value" for="speed">4.6 m/s</output>
+        <label for="rain" id="phase">Rain</label>
+        <input id="rain" type="range" min="0" max="100" step="1" value="0">
+        <output id="rain-value" for="rain">0%</output>
+        <label for="fog">Fog</label>
+        <input id="fog" type="range" min="0" max="100" step="1" value="0">
+        <output id="fog-value" for="fog">0%</output>
       </div>
-      <label for="clouds">Clouds <output id="clouds-value" for="clouds">42%</output></label>
-      <input id="clouds" type="range" min="0" max="100" step="1" value="42">
-      <label for="speed">Wind <output id="speed-value" for="speed">4.6 m/s</output></label>
-      <input id="speed" type="range" min="0" max="15" step=".1" value="4.6">
-      <label for="rain"><span id="phase">Rain</span><output id="rain-value" for="rain">0%</output></label>
-      <input id="rain" type="range" min="0" max="100" step="1" value="0">
-      <label for="fog">Fog <output id="fog-value" for="fog">0%</output></label>
-      <input id="fog" type="range" min="0" max="100" step="1" value="0">
-      <div class="row quality">
-        <label for="quality">Quality</label>
-        <div class="menu">
-          <select id="quality">
-            <option value="high" selected>High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
-          </select>
-          <svg viewBox="0 0 20 20"><path d="m3 7 7 7 7-7"/></svg>
-        </div>
+      <div class="segments" id="quality" role="group" aria-label="Quality">
+        <button data-value="low" aria-pressed="false">Low</button>
+        <button data-value="medium" aria-pressed="false">Medium</button>
+        <button data-value="high" aria-pressed="true">High</button>
       </div>
     </section>
-    <div class="glass" id="clock" role="group" aria-label="Playback">
-      <button id="play" type="button" aria-label="Pause" title="Pause (space)" aria-pressed="true">
-        <svg viewBox="0 0 24 24"><path class="off" d="M6 3.8 21 12 6 20.2Z"/><path class="on" d="M5 3h4.5v18H5zm9.5 0H19v18h-4.5z"/></svg>
-      </button>
-      <output for="hour" id="hour-value" aria-live="off">17:40</output>
-      <input id="hour" type="range" aria-label="Solar time" min="0" max="1439" step="1" value="1060">
-      <svg id="light" viewBox="0 0 32 32" aria-hidden="true">
-        <g class="day"><circle cx="16" cy="16" r="7.5"/><path d="M16 1v4m0 22v4M1 16h4m22 0h4M5.4 5.4l2.8 2.8m15.6 15.6 2.8 2.8m0-21.2-2.8 2.8M8.2 23.8l-2.8 2.8"/></g>
-        <path class="moon" d="M27 21A13 13 0 0 1 11 4a13 13 0 1 0 16 17Z"/>
-      </svg>
-      <button id="rate" type="button" title="Change playback speed" aria-label="Playback speed 1×">1×</button>
+    <div class="deck pane">
+        <button id="play" class="orb pane" aria-label="Pause" title="Pause (space)" aria-pressed="true">
+          <svg viewBox="0 0 24 24"><path class="off" d="M6 3.8 21 12 6 20.2Z"/><path class="on" d="M5 3h4.5v18H5zm9.5 0H19v18h-4.5z"/></svg>
+        </button>
+      <div id="moments" role="group" aria-label="Seasonal scenes">
+        <button type="button" class="moment pane" data-value="summer" title="Hot summer afternoon" aria-pressed="false">
+          <svg class="season-icon" aria-hidden="true"><use href="#sun-icon"/></svg>
+          <span>High Summer</span><small aria-hidden="true">Summer</small>
+        </button>
+        <button type="button" class="moment pane" data-value="autumn" title="Golden autumn light under a storm front" aria-label="Golden Storm · Autumn" aria-pressed="false">
+          <svg class="season-icon" aria-hidden="true"><use href="#maple"/></svg>
+          <span>Golden Storm</span><small aria-hidden="true">Autumn</small>
+        </button>
+        <button type="button" class="moment pane" data-value="winter" title="Snowfall at dusk" aria-pressed="false">
+          <svg class="season-icon" aria-hidden="true"><use href="#snow-icon"/></svg>
+          <span>Winter ’98</span><small aria-hidden="true">Winter</small>
+        </button>
+        <button type="button" class="moment pane" data-value="spring" title="Vienna Secession · Spring in bloom" aria-pressed="false">
+          <svg class="season-icon" aria-hidden="true"><use href="#bloom"/></svg>
+          <span>Spring 1900</span><small aria-hidden="true">Spring</small>
+        </button>
+      </div>
+      <nav aria-label="Tools">
+        <button id="sound" class="orb" aria-label="Sound" title="Enable sound" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2z"/><path class="off" d="m16 9 6 6m-6 0 6-6"/><path class="on" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>
+        </button>
+        <button id="open" class="orb" aria-controls="panel" aria-expanded="false" aria-label="Weather controls" title="Weather controls">
+          <svg viewBox="0 0 24 24"><path d="M2 5h4m4 0h12M2 12h12m4 0h4M2 19h6m4 0h10"/><circle cx="8" cy="5" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="19" r="2"/></svg>
+        </button>
+        <button id="full" class="orb" aria-label="Fullscreen" title="Fullscreen" aria-pressed="false">
+          <svg viewBox="0 0 24 24" stroke-width="2.1"><path class="off" d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><path class="on" d="M3 8h5V3m8 0v5h5m0 8h-5v5m-8 0v-5H3"/></svg>
+        </button>
+      </nav>
+      <div id="view" class="segments" role="group" aria-label="View">
+        <button data-value="valley" aria-pressed="true" title="Mountain valley">
+          <svg viewBox="0 0 36 24"><path d="M1 20 12.7 3 19 12l5.2-8L35 20l-7.5-8-2.4 3-2.7-3.3-2.1 2.7L24 22l-9-10-2.4 3-2.9-3.5Z" fill="currentColor" stroke="none"/></svg>
+          <span>Valley</span>
+        </button>
+        <button data-value="grove" aria-pressed="false" title="Woodland trail">
+          <svg viewBox="0 0 36 28"><path d="M22 11Q10 11 11 14c1.2 3.5 9.5 4 9.5 8S8 23 3 26h26c2-7-10-7.5-12-11q-1-2 5-4Z" stroke-width="1.15"/><path d="M28 0l-5 9 2.6-.6-5.1 6 3.7-.7-5 5.2L27 17v4h2v-4l7 2-4.9-5.6 3.9 1-5.2-6 2.8.6Z" fill="currentColor" stroke="none"/></svg>
+          <span>Trail</span>
+        </button>
+        <button data-value="leaf" aria-pressed="false" title="Chestnut leaf">
+          <svg viewBox="0 0 28 28"><path d="M6 22Q1 8 24 3q.7 22-18 19ZM2 26 19 9M9 19l-.4-5m3.3 2 4.7.4"/></svg>
+          <span>Leaf</span>
+        </button>
+      </div>
+      <div id="clock" role="group" aria-label="Playback">
+        <button id="rate" title="Change playback speed" aria-label="Playback speed 1×">1×</button>
+        <div class="timeline">
+          <input id="hour" type="range" aria-label="Solar time" min="0" max="1439" step="1" value="1060">
+          <svg id="light" viewBox="0 0 40 40" aria-hidden="true">
+            <use class="day" href="#sun-icon"/>
+            <path class="moon" fill="url(#pearl)" d="M34 27A17 17 0 0 1 17 4a16 16 0 1 0 17 23Z"/>
+          </svg>
+        </div>
+        <output for="hour" id="hour-value" aria-live="off">17:40</output>
+        <button id="reset" aria-label="Reset weather and view" title="Reset weather and view (Home)">
+          <svg viewBox="0 0 24 24"><path d="M12 4a9 9 0 1 1-8 5m8-8-4 3 4 3"/></svg>
+        </button>
+      </div>
     </div>
   </main>
   <p id="status" role="status">Preparing the sky…</p>

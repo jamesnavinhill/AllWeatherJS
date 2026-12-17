@@ -27,6 +27,7 @@ function passTextures(source, images) {
     signatures.push(name + ': ' + typeNames[type], name + 'Sampler: sampler')
     values.push(name, name + 'Sampler')
   }
+  if (!images.length) return { code: source, signatures, values }
   const names = Array.from(source.matchAll(/\bfn\s+(\w+)\s*\(/g), m => m[1])
   const calls = new RegExp('(\\bfn\\s+)?\\b(' + names.join('|') + ')\\s*\\(\\s*', 'g')
   const code = source.replace(calls, (match, isFunction, name, offset) => {
@@ -37,7 +38,7 @@ function passTextures(source, images) {
 }
 
 export function assembleSkyShader(source, pass) {
-  // Keep only the four source translations. No live uniforms, device
+  // Keep one translation per named pass. No live uniforms, device
   // resources or material instances are shared between sky controllers.
   const previous = compiled.get(pass)
   if (previous?.source === source) return previous.program
