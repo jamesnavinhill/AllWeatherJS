@@ -11,7 +11,7 @@
   --right: max(var(--pad), env(safe-area-inset-right));
   --key: 2.55rem;
   --deck: 7.72rem;
-  --length: min(57.8rem, calc(100vw - var(--left) - var(--right)));
+  --length: min(68.4rem, calc(100vw - var(--left) - var(--right)));
   --gap: .36rem;
   --warm: #ffdf9c;
   --shadow: 0 2px 3px #01061348, 0 6px 20px #050d1538;
@@ -69,6 +69,22 @@ h1 b { color: #ffe3a7; font-weight: 480; margin-left: .038em }
 #trailer { font-size: .94rem; font-weight: 590; gap: .21em; min-height: 2.3rem; padding-right: .38em }
 #trailer::before { content: ""; height: 1.03em; margin: 0 .58em 0 1.05em; border-left: 1px solid #fff9 }
 #trailer svg { width: .92em; height: .92em; filter: drop-shadow(0 1px 3px #010613dd) }
+#front {
+  margin-left: .72rem; width: 8.04rem; height: 2.48rem; gap: .34rem;
+  font-size: .94rem; font-weight: 580; overflow: hidden;
+}
+#front svg { width: 1.24rem; height: 1.24rem }
+#front[aria-pressed=true] { color: #ffedc1 }
+#front[aria-pressed=true]::after {
+  content: ""; position: absolute; bottom: 2px; left: 10%; width: 80%; height: 2px;
+  background: #ffda8f; transform: scaleX(var(--progress,0)); transform-origin: left;
+}
+#front:hover { color: #fff3cc; background-color: #ffe1a01a }
+@media (max-width: 387px) {
+  header h1 { font-size: 1.08rem }
+  #trailer::before { margin: 0 .24rem 0 .52rem }
+  #front { width: 7.38rem; margin-left: .24rem; font-size: .88rem; gap: .12rem }
+}
 .deck {
   position: fixed; left: 50%; transform: translateX(-50%); bottom: var(--bottom);
   width: var(--length); height: var(--deck); display: grid; align-items: center;
@@ -97,12 +113,12 @@ nav button[aria-pressed=true], nav button[aria-expanded=true] {
 #view button[aria-pressed=true] svg { color: #b7eeff }
 #view button:last-child svg { width: 1.12em }
 #moments {
-  grid-area: seasons; display: grid; grid-template-columns: repeat(4,minmax(0,1fr));
+  grid-area: seasons; display: grid; grid-template-columns: 1fr 1.24fr 1fr 1fr .93fr .93fr;
   height: 100%; gap: var(--gap);
 }
 .moment {
-  width: 100%; height: 100%; font-size: .982rem; letter-spacing: -.018em;
-  gap: .43em; white-space: nowrap; border-radius: 1rem;
+  width: 100%; height: 100%; font-size: .95rem; letter-spacing: -.018em;
+  gap: .32em; white-space: nowrap; border-radius: 1rem; min-width: 0;
 }
 .moment[aria-pressed=true] {
   box-shadow: inset 0 0 0 1px #ffe4a0, inset 0 1px 3px #ffcd7944, 0 1px 3px #0005;
@@ -201,9 +217,14 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
   .moment { font-size: .93rem; gap: .28em }
   #view { font-size: .91rem }
 }
-@media (max-width: 751px) {
+@media (max-width: 933px) {
+  #moments { grid-template-columns: repeat(6,minmax(0,1fr)) }
   .moment small { display: block !important; font-size: 1em }
   .moment span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+}
+@media (max-width: 796px) and (min-width: 653px), (min-width: 556px) and (max-width: 795px) and (max-height: 480px) {
+  .moment { flex-direction: column; font-size: .8rem; gap: .02em }
+  .season-icon { width: 1.22em; height: 1.22em }
 }
 @media (max-width: 652px) and (min-height: 481px) {
   :root { --deck: 11.46rem; --length: min(33rem,calc(100vw - var(--left) - var(--right))); --bottom: max(12px,env(safe-area-inset-bottom)) }
@@ -213,7 +234,7 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
     grid-template-areas: "seasons seasons seasons" "view view tools" "play clock clock";
     padding: .66rem .75rem .58rem; border-radius: 1.88rem; gap: .27rem .54rem;
   }
-  .moment { flex-direction: column; font-size: .92rem; gap: 2px }
+  .moment { flex-direction: column; font-size: clamp(.74rem,2.95vw,.92rem); gap: 2px }
   .season-icon { width: 1.48em; height: 1.48em }
   #view { height: 2.67rem }
   #view svg { width: 1em; height: 1em }
@@ -235,7 +256,7 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
 @media (max-width: 355px) {
   .deck { grid-template-columns: 2.8rem minmax(0,1fr) 7.65rem; padding-inline: .55rem }
   #view { font-size: .86rem }
-  .moment { font-size: .87rem }
+  .moment { font-size: .72rem }
   .orb { width: 2.53rem; height: 2.53rem }
   #rate, #reset { width: 2.08rem }
   #hour-value { font-size: .91em; padding-inline: .36rem }
@@ -289,7 +310,8 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
   nav { padding: 0; border-left: none }
   .moment { height: 100% }
   .orb { height: 2.5rem }
-  header { display: none }
+  header h1, #trailer { display: none }
+  #front { margin-left: 0 }
 }
 @media (max-width: 429px) and (max-height: 480px) {
   #panel { display: block; width: min(94vw,328px) }

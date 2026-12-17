@@ -16,7 +16,7 @@ export function crown(theme,aspect,fov,yaw,level){
   const b=new Batch(40960),rand=dice(657),jitter=()=>rand()*2-1;
   const off=(a,d)=>vec(Math.cos(a)*d,0,Math.sin(a)*d);
   const bark=[.096,.04,.021];
-  const spring=theme==='spring',summer=theme==='summer';
+  const spring=theme==='spring',summer=theme==='summer'||theme==='after'||theme==='blue';
   const thin=level==='low';
 
   function blade(start,dir,face,length,width,hinge,kind,colour,id){
@@ -147,7 +147,7 @@ export function crown(theme,aspect,fov,yaw,level){
 }
 
 const shader=/*glsl*/`
-uniform vec3 sun,beam;
+uniform vec3 sun,beam,stroke;
 uniform vec3 eyePoint;
 uniform float snow,night,glow,power,wet;
 uniform sampler2D firAtlas,patina;
@@ -223,7 +223,10 @@ void main(){
     ice+=vec3(.89,.37,.22)*(.023+.24*sideLight)*(1.-night);
   }
   colour=mix(colour,ice,deposit);
-  colour+=vec3(.52,.61,.8)*glow;
+  vec3 towards=normalize(stroke-site);
+  float veinLight=.48+.71*abs(dot(face,towards));
+  float glint=pow(max(0.,dot(reflect(-view,face),towards)),18.);
+  colour+=vec3(.55,.74,1.)*glow*(base*veinLight+.054*upness+wet*glint*.34);
   gl_FragColor=vec4(colour,1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

@@ -54,6 +54,14 @@ on the audio clock. Levels are finite numbers clamped to 0 through 1.
 | `drips` | `null` | Nearby drops at the eaves |
 | `gutter` | `null` | Runoff in a nearby downpipe |
 | `season` | 0 | `summer` (0), `spring` (1), `autumn` (2), `winter` (3) |
+| `windPan` | 0 | Apparent direction of the approaching wind, from −1 (left) to +1 (right) |
+| `gust` | 0 | Smooth wind-front and gust strength from 0 to 1, audible before rain arrives |
+
+The optional `windPan` and `gust` controls add softly filtered moving air to
+the existing weather bed. Equal-power panning follows `windPan`. Both values
+are smoothed on the AudioWorklet clock, so a moving storm front does not click
+when its position updates. Supply a direction even before precipitation if
+the wind arrives ahead of the rain.
 
 With `drips` or `gutter` set to `null`, roof exposure and rainfall feed a
 small reservoir. Water continues to drain when rain eases. Use 0 for an

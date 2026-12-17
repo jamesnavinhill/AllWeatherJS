@@ -14,7 +14,15 @@ float eyeDepth(vec2 p){
 }
 float thickness(vec3 delta){
   float distanceMetres=length(delta);
-  return awMistDepth(distanceMetres,delta.y,climate.y,.078)*(.24+.76*smoothstep(.64,9.,distanceMetres));
+  float density=climate.y;
+  if(season.x<0.){
+    vec3 parcel=eyePoint+delta*.63;
+    float folds=sin(.91*parcel.x+.51*parcel.z+breeze.x*.42)
+      +.43*sin(1.43*parcel.z-2.37*parcel.y-breeze.x*.23);
+    float drift=smoothstep(-.81,1.3,folds-.28*parcel.y);
+    density+=drift*.096*smoothstep(1.5,10.,distanceMetres);
+  }
+  return awMistDepth(distanceMetres,delta.y,density,.078)*(.24+.76*smoothstep(.64,9.,distanceMetres));
 }
 `;
 

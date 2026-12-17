@@ -41,6 +41,8 @@ All linear units are metres, time steps are seconds and angles passed to the sim
 | `forecastEvery` | 0 | Automatic forecast in simulation seconds. Zero disables it, otherwise at least one |
 | `seed` | 0 | 32-bit seed for field placement, forecast and lightning |
 | `localRain` | false | Sample moving rain cells at the observer's X and Z |
+| `stormFront` | null | Optional [moving weather front](#moving-storm-front) |
+| `rainbow` | 0 | Visible droplet column for a primary rainbow, from 0 to 1. The sky multiplies this by sunlight |
 | `flashes` | true | Set false to disable pulses and their callback |
 | `onLightning` | unset | Receives a copy of the active strike when triggered |
 
@@ -71,7 +73,84 @@ The season selects weather probabilities. Day of year controls solar declination
 | `sunlight`, `ambient`, `daylight`, `moonlight`, `sunset`, `night` | Relative lighting factors. The host chooses absolute light intensities |
 | `flow`, `airTravel` | Integrated displacement used by the cloud shaders. Flow is a sampling offset |
 | `charge`, `flash` | Current light pulse and latest event. Read `charge` for brightness, not the age of an old event |
+| `passage` | Reused local sample during a storm front. Returns to `null` on cancellation or completion |
 
 A lightning callback receives `{id, time, x, y, z, strength}`. Coordinates stay fixed as the observer moves. The callback reports the most recent active event, so a long jump in time does not queue a backlog of thunder. A host can pass that event to [weather sound](sound.md) with the listener position and the camera's right vector.
 
 For replay, store the seed, control changes, observer path and time steps. Continuous wind displacement is integrated during transitions. Wetting, snow, precipitation impacts and local rain sampling also depend on how often you update them. Use a fixed simulation step when these must be repeatable.
+
+## Moving storm front
+
+The [30-second demo](https://maxliebscher.github.io/AllWeatherJS/?front) starts under low autumn sun. The first gust crosses the valley before local rainfall. A lull precedes the downpour and two lightning events. The sky opens again while the ground stays wet.
+
+```js
+import { createWeather, createStormFront } from 'allweatherjs/weather'
+
+const front = createStormFront({ seed: 2026, direction: 217, duration: 30 })
+const weather = createWeather({ seed: 2026, stormFront: front })
+const eye = { x: 0, z: 0 }
+const slope = {}
+const s = weather.update(6, eye)
+front.sample(s.passage.elapsed, 0, -800, slope)
+console.log(s.rain, slope.rain) // dry here, raining on the far hillside
+```
+
+Use `weather.setStormFront(front)` to start or replay the sequence on an existing clock. `weather.setStormFront(null)` cancels it. A manual `weather.set(...)` also cancels it. The background forecast continues during playback. `setHour` and `setDirection` change the solar hour and background bearing independently. Surface moisture, snow, flow and time survive the transition back to the underlying weather. The existing numeric `state.front` remains the potential for falling rain throughout.
+
+- `duration` is 8 to 3600 simulation seconds, default 30. It runs independently of the solar `timeScale`. A duration of 300 stretches the same weather sequence to five minutes. Individual return strokes and sound propagation keep their own timescales.
+- `origin` is a world-space `{x, z}` in metres, default `{x:0, z:0}`. The rain band moves towards `direction` in degrees clockwise from −Z. `span` in metres sets travel during the sequence, default 3300, minimum 30. The demo compresses the travel of a weather system into 30 seconds. Local wind speed remains in metres per second.
+- The front's integer `seed` defaults to 1 and controls its shape and world-space lightning positions. The weather controller's separate seed still controls the base cloud field. `front.events` holds two immutable events with times relative to the start. The callback receives absolute simulation time and an increasing event ID. `flashes: false` suppresses the channel, cloud flash and callbacks.
+- `front.sample(elapsed, x, z, out)` is renderer-free and accepts arbitrary points without advancing the simulation. Use seconds since activation. The optional destination avoids allocations. Without coordinates it samples the front origin. Read `rain`, `gust`, `spray`, `bolt` and `weight` in [0,1], and `windX`, `windZ` in m/s. These are the front's own targets. The controller blends them with the background using `weight` at entry and exit. `progress` runs from 0 to 1. `phase` is the corresponding point on the 30-second reference sequence.
+
+### Rendering a front
+
+The example assumes an existing scene, renderer, perspective camera, sky, weather controller and terrain height function. Pass world-space metres, use a positive Y axis, and update the controllers before rendering. Keep each simulation step at or below 0.1 seconds to resolve impacts. For a large frame, call `weather.update`, `squall.advect` and `drops.update` for each step, then draw once.
+
+```js
+import { Vector3 } from 'three'
+import { createPrecipitation, createSquall, createLightning, createMistBanks } from 'allweatherjs'
+
+const eye = new Vector3()
+const drops = createPrecipitation({ scene, groundAt, quality: 'medium' })
+const squall = await createSquall(renderer)
+squall.attach(drops.group)
+const lightning = createLightning({ scene, seed: 2026, groundAt })
+const mist = createMistBanks({ scene, groundAt, seed: 313 })
+const optics = { groundY: 0 }
+
+function tick(dt) {
+  const s = weather.update(dt, camera.getWorldPosition(eye))
+  optics.groundY = groundAt(eye.x, eye.z)
+  squall.advect(s, dt)
+  sky.update(s)
+  drops.update(camera, s, dt)
+  squall.update(camera, s, 'autumn', 'medium', optics)
+  lightning.update(camera, s)
+  mist.update(camera, s, s.wetness * (1 - s.rain) * 0.4)
+  renderer.render(scene, camera)
+}
+
+function disposeEffects() {
+  mist.dispose()
+  lightning.dispose()
+  squall.dispose()
+  drops.dispose()
+}
+```
+
+`createSquall` draws additional streaks, snow, airborne leaves in `'autumn'` or petals in `'spring'`. Pass `null` for precipitation only. The optional finite `groundY` enables a shallow spray layer near the observer during a rainy passage. Omit the height when a horizontal approximation is unsuitable. The underlying precipitation controller still owns impacts and runoff. The additional instances use one fixed GPU seed buffer and never generate duplicate contacts.
+
+`createLightning` builds one depth-tested mesh per controller, with a bright core, a halo and forks. It reuses that geometry across return strokes and new strikes. A missing ground height defaults to zero. The channel is visible only during an active passage. Ordinary storm presets keep their diffuse lightning. For delayed thunder, pass each new flash to [weather sound](sound.md) once.
+
+`createMistBanks` places a seeded patch of depth-tested wisps with one instanced draw. Its defaults are 192 banks, radius 880 metres, origin `{x:0,z:0}` and seed 1. The ground callback runs at creation. Return a non-finite value or `null` to skip a location. The update amount is a visual density in [0,1]. These wisps supplement finite-path atmospheric extinction.
+
+### Wind in a vertex shader
+
+The `allweatherjs/storm-front` entry exports `stormFieldGLSL`, `stormBendGLSL` and `writeStormUniforms`. The bend snippet includes the field functions. Include one snippet per shader. Allocate two `Vector4` values bound as `stormAxis` and `stormTiming`. Before drawing, call `writeStormUniforms(s.passage, axis, timing)` even when the passage is null. The writer resets both vectors on exit.
+
+```glsl
+// root and vertex are world-space positions. heightFraction runs from 0 to 1.
+vertex.xz += stormBend(root.xz) * treeHeight * heightFraction * heightFraction;
+```
+
+`stormCell(worldXZ)` returns local phase and crosswind coordinate. `stormRain(worldXZ)` gives the local fraction of an active rain band. Scale it by `s.front` in the body of the front. The [valley](../demo/valley.js) uses the same bend code in GLSL and in its translated WebGPU vertex stage. The standard sky controller supplies its own uniform values. All optional effects follow the host's normal or reversed depth convention.

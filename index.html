@@ -75,6 +75,12 @@
     <a id="trailer" href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Launch.mp4" target="_blank" rel="noopener noreferrer" aria-label="Watch launch trailer with sound, 10 seconds">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.8v10.4L13 8Z" fill="currentColor"/></svg>Trailer
     </a>
+    <button id="front" class="pane" aria-pressed="false" title="Play a 30-second storm front">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path class="off" d="M13.5 1 4 14h6.9L9.4 23 20 9h-7.7Z" fill="url(#gold)" stroke="#fff1ba" stroke-width=".85"/>
+        <rect class="on" x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/>
+      </svg><span class="off">Storm front</span><span class="on" id="remaining"></span>
+    </button>
   </header>
   <main>
     <section id="panel" aria-labelledby="heading" hidden>
@@ -116,14 +122,14 @@
         <button id="play" class="orb pane" aria-label="Pause" title="Pause (space)" aria-pressed="true">
           <svg viewBox="0 0 24 24"><path class="off" d="M6 3.8 21 12 6 20.2Z"/><path class="on" d="M5 3h4.5v18H5zm9.5 0H19v18h-4.5z"/></svg>
         </button>
-      <div id="moments" role="group" aria-label="Seasonal scenes">
+      <div id="moments" role="group" aria-label="Weather scenes">
         <button type="button" class="moment pane" data-value="summer" title="Hot summer afternoon" aria-pressed="false">
           <svg class="season-icon" aria-hidden="true"><use href="#sun-icon"/></svg>
-          <span>High Summer</span><small aria-hidden="true">Summer</small>
+          <span>August ’96</span><small aria-hidden="true">August</small>
         </button>
-        <button type="button" class="moment pane" data-value="autumn" title="Golden autumn light under a storm front" aria-label="Golden Storm · Autumn" aria-pressed="false">
+        <button type="button" class="moment pane" data-value="autumn" title="Golden autumn light under a storm front" aria-label="Indian Summer · Autumn" aria-pressed="false">
           <svg class="season-icon" aria-hidden="true"><use href="#maple"/></svg>
-          <span>Golden Storm</span><small aria-hidden="true">Autumn</small>
+          <span>Indian Summer</span><small aria-hidden="true">Autumn</small>
         </button>
         <button type="button" class="moment pane" data-value="winter" title="Snowfall at dusk" aria-pressed="false">
           <svg class="season-icon" aria-hidden="true"><use href="#snow-icon"/></svg>
@@ -131,7 +137,23 @@
         </button>
         <button type="button" class="moment pane" data-value="spring" title="Vienna Secession · Spring in bloom" aria-pressed="false">
           <svg class="season-icon" aria-hidden="true"><use href="#bloom"/></svg>
-          <span>Spring 1900</span><small aria-hidden="true">Spring</small>
+          <span>Wien 1900</span><small aria-hidden="true">Spring</small>
+        </button>
+        <button type="button" class="moment pane" data-value="after" title="Rainbow and mist after the storm" aria-pressed="false">
+          <svg class="season-icon" viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke-width="4" stroke-linecap="round">
+            <path d="M3 30a17 17 0 0 1 34 0" stroke="#ff9d85"/>
+            <path d="M7 30a13 13 0 0 1 26 0" stroke="#ffe78c"/>
+            <path d="M11 30a9 9 0 0 1 18 0" stroke="#85ebcb"/>
+            <path d="M15 30a5 5 0 0 1 10 0" stroke="#81bbff"/>
+          </svg>
+          <span>After rain</span><small aria-hidden="true">Mist</small>
+        </button>
+        <button type="button" class="moment pane" data-value="blue" title="Blue hour · mist in the moonlight" aria-pressed="false">
+          <svg class="season-icon" viewBox="0 0 40 40" aria-hidden="true">
+            <path fill="url(#pearl)" d="M36 26A17 17 0 0 1 15 3a17.5 17.5 0 1 0 21 23Z"/>
+            <path fill="url(#gold)" d="m27 3 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/>
+          </svg>
+          <span>Blue hour</span><small aria-hidden="true">Moon</small>
         </button>
       </div>
       <nav aria-label="Tools">

@@ -4,6 +4,7 @@ import {
   normalGeometry, positionGeometry, sampler, sign, sin, texture, uniform, uv, varying, vec2, vec3, vec4, wgslFn
 } from 'three/tsl';
 import {assembleSkyShader} from '../src/gpu/assemble.js';
+import {stormBendGLSL} from '../src/storm-front.js';
 
 // The three materials share their complete lighting model with WebGL. Only
 // the demo's two compile-time switches and its geometry inputs differ.
@@ -44,8 +45,11 @@ export function valleyMaterial(fragment,refs,flags){
     const side=vec2(cos(a).mul(pos.x).add(sin(a).mul(pos.z)),
       cos(a).mul(pos.z).sub(sin(a).mul(pos.x)));
     const sway=sin(dot(root.xz,vec2(.17,.14)).add(link('time','float').mul(1.7)));
+    const bend=assembleSkyShader('varying vec2 uvSky;'+stormBendGLSL+
+      'void main(){gl_FragColor=vec4(stormBend(uvSky),0.,0.);}','crownBend');
+    const wave=wgslFn(bend.wgsl)(root.xz,...bend.controls.map(({name,type})=>link(name,type))).xy;
     const offset=side.mul(grain.z.mul(.58).add(.76))
-      .add(link('wind','vec2').mul(.0023).mul(sway).mul(pos.y).mul(pos.y));
+      .add(link('wind','vec2').mul(.0023).mul(sway).add(wave).mul(pos.y).mul(pos.y));
     site=vec3(offset.x,pos.y,offset.y).mul(root.w).add(root.xyz);
     inputs.n=varying(normalize(vec3(side.x,0,side.y)).mul(sign(uv().x.sub(.5))));
     inputs.green=varying(grain.y.mul(.68).add(.63));

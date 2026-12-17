@@ -55,6 +55,7 @@ export function createCloudShadow(uniforms,{makePass,target:makeTarget}){
   const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
   const across=new T.Vector3(),vertical=new T.Vector3(),centre=new T.Vector3();
   const sun=new T.Vector3(),lastFlow=new T.Vector3();
+  const timing=new T.Vector4(0,0,0,0),axis=new T.Vector4(0,0,0,0);
   const shared={
     cloudShadeMap:{value:target.texture},
     cloudAxisU:{value:new T.Vector3()},cloudAxisV:{value:new T.Vector3()},
@@ -80,12 +81,19 @@ export function createCloudShadow(uniforms,{makePass,target:makeTarget}){
       const energy=weights.x*(1-night.value)*(1-.96*uniforms.rainfall.value)*(1-.65*snowfall.value)*
         (1-uniforms.haze.value)*(1-.61*T.MathUtils.smoothstep(cloud.value,.55,.95));
       sunlightInAir(shared.cloudAir.value,warm,energy);
+      if(uniforms.stormTiming?.value.y>0){
+        const t=uniforms.stormTiming.value.x;
+        const opening=T.MathUtils.smoothstep(t,20,22.5)-T.MathUtils.smoothstep(t,24,28);
+        shared.cloudAir.value.multiplyScalar(1+1.9*opening);
+      }
       if(writes&&target.width===size&&previousNoise===uniforms.cloudNoise.value&&previousWeather===uniforms.weatherFieldMap.value&&
+        (!uniforms.stormTiming||timing.equals(uniforms.stormTiming.value)&&axis.equals(uniforms.stormAxis.value))&&
         Math.abs(rainFront.value-lastFront)<.009&&
         Math.abs(cloud.value-cover)<.006&&Math.abs(lastSnow-snowfall.value)<.02&&Math.abs(lastSunset-warm)<.009&&
         sun.distanceToSquared(sunDir.value)<.000003&&lastFlow.distanceToSquared(flow.value)<.52&&
         centre.distanceToSquared(origin.value)<.56&&Math.abs(clock.value-lastTime)<.185)return;
       lastSunset=warm;
+      if(uniforms.stormTiming){timing.copy(uniforms.stormTiming.value);axis.copy(uniforms.stormAxis.value)}
       centre.copy(origin.value);
       sun.copy(sunDir.value);
       across.crossVectors(skyAxis.value,sun);

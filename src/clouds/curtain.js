@@ -19,6 +19,7 @@ vec2 rainAlongGround(vec2 cell){
     vec3 p=start+leg*u;
     vec4 field=textureLod(weatherFieldMap,weatherUV(p),0.);
     float core=rainCell(field.a);
+    if(stormTiming.y>0.)core=mix(core,stormRain(origin.xz+leg.xz*u),stormTiming.y);
     vec2 wisps=cloudGrain(p/784.,.79);
     float streak=.36+.64*smoothstep(.22,.62,.65*wisps.g+.35*wisps.r);
     body=core*streak;
@@ -68,6 +69,10 @@ vec3 showerLight(vec3 background,vec3 ray,float h,float mu,float reach,float cle
     vec3 p=start+ray*d+skyAxis*below-sweep*fallen;
     vec4 source=textureLod(weatherFieldMap,weatherUV(p),0.);
     float water=rainCell(source.a);
+    if(stormTiming.y>0.){
+      vec2 foot=origin.xz+ray.xz*d+sweep.xz*(1.-fallen);
+      water=mix(water,stormRain(foot),stormTiming.y);
+    }
     float density=water*(.31+.69*smoothstep(.22,.96,water+source.r*.52-.32*fallen));
     float fades=smoothstep(.03,.46,water+.37-.53*fallen);
     float fade=smoothstep(64.,293.,d)*(1.-smoothstep(1530.,3450.,d));

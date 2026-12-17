@@ -2,7 +2,7 @@
 // creating a controller or changing its settings never starts playback.
 const loads = new WeakMap()
 const seasons = ['summer', 'spring', 'autumn', 'winter']
-const controls = ['rain', 'wind', 'storm', 'snow', 'shelter', 'drips', 'gutter', 'season']
+const controls = ['rain', 'wind', 'storm', 'snow', 'shelter', 'drips', 'gutter', 'season', 'windPan', 'gust']
 const processor = 'allweather-sound-v1'
 
 function bounded(value, low = 0, high = 1) {
@@ -11,6 +11,8 @@ function bounded(value, low = 0, high = 1) {
 }
 
 function normalise(name, value) {
+  if (name === 'windPan') return bounded(value, -1, 1)
+  if (name === 'gust') return bounded(value)
   if (name === 'season') {
     const index = typeof value === 'string' ? seasons.indexOf(value) : value
     if (!Number.isInteger(index) || !seasons[index]) throw new RangeError('Unknown season')
@@ -42,7 +44,7 @@ export function createWeatherSound(context, {
   if (!context || !destination) throw new TypeError('Supply an audio context and destination')
   if (!Number.isInteger(seed)) throw new TypeError('The weather seed must be an integer')
   volume = bounded(volume)
-  const state = { rain: 0, wind: 0, storm: 0, snow: 0, shelter: 0, drips: null, gutter: null, season: 0 }
+  const state = { rain: 0, wind: 0, storm: 0, snow: 0, shelter: 0, drips: null, gutter: null, season: 0, windPan: 0, gust: 0 }
   const staged = { ...state }
   let voice, output, pending, disposed = false, muted = false
   const barriers = []

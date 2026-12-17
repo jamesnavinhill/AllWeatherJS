@@ -1,4 +1,5 @@
-import {Vector2,Vector3,Color} from 'three';
+import {Vector2,Vector3,Vector4,Color} from 'three';
+import {writeStormUniforms} from './storm-front.js';
 import {prepareSky,checkFields} from './prepare.js';
 import {createVolumeSky} from './clouds/sky.js';
 export {shadowLookup,airShafts} from './clouds/sunbeams.js';
@@ -14,7 +15,8 @@ function checkQuality(preset){
 function skyInputs(){
   return {
     cloud:scalar(),clock:scalar(),sunset:scalar(),night:scalar(),haze:scalar(),
-    charge:scalar(),airTravel:scalar(),groundWind:{value:new Vector2()},
+    charge:scalar(),bow:scalar(),airTravel:scalar(),groundWind:{value:new Vector2()},
+    stormAxis:{value:new Vector4(0,0,0,0)},stormTiming:{value:new Vector4(0,0,0,0)},
     horizonColor:colour(),airSun:colour(),
     solarDir:vector(),sunDir:vector(),flow:vector(),flashPoint:vector()
   };
@@ -42,7 +44,9 @@ function transfer(u,s){
   u.airTravel.value=s.airTravel;
   u.flow.value.copy(s.flow);
   u.groundWind.value.set(s.windX,s.windZ);
+  writeStormUniforms(s.passage,u.stormAxis.value,u.stormTiming.value);
   u.charge.value=s.charge;
+  u.bow.value=(s.rainbow??0)*(s.sunlight??0);
   u.flashPoint.value.copy(s.flash);
 }
 

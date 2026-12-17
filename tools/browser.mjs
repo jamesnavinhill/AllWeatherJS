@@ -107,7 +107,7 @@ try{
   assert.equal(await attr('speed','max'),'36');
   assert.equal(await page.locator('select').count(),0,'The button interface must not retain native select controls');
   assert.equal(await group('view').locator('button').count(),3);
-  assert.equal(await group('moments').locator('button').count(),4);
+  assert.equal(await group('moments').locator('button').count(),6);
   assert.equal(await group('quality').locator('button').count(),3);
   assert.equal(await group('preset').locator('button').count(),8);
   assert.equal(await control('panel').isVisible(),false);
@@ -177,7 +177,7 @@ try{
 
   // Navigation and seasonal buttons use the same pressed-state contract.
   let previousMoment,previousMomentFrame;
-  for(const season of ['summer','autumn','winter','spring']){
+  for(const season of ['summer','autumn','winter','spring','after','blue']){
     await choose('moments',season);
     assert.equal(await active('moments'),season);
     assert.match(await text('hour-value'),/^(?:[01]\d|2[0-3]):[0-5]\d$/,'Moment time should be valid');
@@ -186,6 +186,15 @@ try{
     if(previousMoment)assert.ok(!frame.equals(previousMomentFrame),'Changing a seasonal moment should change the view');
     previousMoment=season;previousMomentFrame=frame;
   }
+  await click('front');
+  assert.equal(await attr('front','aria-pressed'),'true');
+  assert.equal(await active('moments'),'autumn');
+  await click('play');
+  assert.ok(new URL(page.url()).searchParams.has('front'));
+  await click('front');
+  assert.equal(await attr('front','aria-pressed'),'false');
+  assert.ok(!new URL(page.url()).searchParams.has('front'));
+  await reset('valley');
   await choose('moments','winter');
   await openPanel();
   await input('speed',29);
@@ -258,6 +267,11 @@ try{
       return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&r.width>50;
     });
     assert.ok(fits,'View buttons outside the viewport');
+    assert.ok(await group('moments').evaluate(el=>[...el.children].every(b=>{
+      const r=b.getBoundingClientRect();
+      return r.left>=0&&r.right<=innerWidth&&r.width>=30&&b.scrollWidth<=b.clientWidth+1;
+    })),'Clipped weather scenes at '+width+' × '+height);
+    assert.ok(await control('front').isVisible());
     assert.equal(await page.locator('select').count(),0);
     await openPanel();
     assert.ok(await control('panel').isVisible());
@@ -284,9 +298,28 @@ try{
   assert.equal(await active('view'),'leaf');
   assert.equal(await text('speed-value'),'6.3 m/s');
   assert.equal(await page.locator('select').count(),0);
+  await page.goto(url+'&front=13&paused',{waitUntil:'domcontentloaded'});
+  await waitView('valley');
+  assert.equal(await attr('front','aria-pressed'),'true');
+  assert.equal(await attr('play','aria-pressed'),'false');
+  assert.equal(await text('remaining'),'17 s');
+  await openPanel();await idle();
+  assert.equal(await text('rain-value'),'100%');
+  await input('rain',17);
+  assert.equal(await attr('front','aria-pressed'),'false');
+  assert.equal(await text('rain-value'),'17%');
+  assert.equal(new URL(page.url()).searchParams.has('front'),false);
+  await closePanel();await reset('valley');
+  assert.equal(await attr('front','aria-pressed'),'true');
+  await selectView('grove');
+  assert.equal(await text('remaining'),'17 s');
+  await selectView('leaf');
+  assert.equal(await attr('front','aria-pressed'),'true');
+  await choose('moments','spring');
+  assert.equal(await attr('front','aria-pressed'),'false');
   assert.deepEqual(errors,[]);
   assert.deepEqual(warnings.filter(s=>/validation|shader error|device lost|context lost|uncaptured/i.test(s)),[]);
-  console.log('PASS',renderer,production?'production':'development','seasonal scenes, three views, share/reset, weather extremes, quality, playback, input, 5 viewports');
+  console.log('PASS',renderer,production?'production':'development','six scenes, storm playback, three views, share/reset, weather extremes, quality, input, 5 viewports');
   if(warnings.length)console.log('Browser warnings',Array.from(new Set(warnings)).map(s=>s.slice(0,200)));
 }finally{
   await browser?.close();

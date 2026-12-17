@@ -23,7 +23,9 @@
   <a href="LICENSE">MIT license</a>
 </p>
 
-Open the [woodland storm](https://maxliebscher.github.io/AllWeatherJS/?view=grove&preset=storm&rain=100&speed=21&time=14:37) and turn on sound. Watch the canopy light up and listen for the thunder. Its delay depends on the distance to the flash. Switch to **Leaf** to follow a drop along the rim of a moving blade.
+**[Play the storm front · 30 seconds live](https://maxliebscher.github.io/AllWeatherJS/?front)**. Turn on sound and watch the far slope. A gust moves through the crowns, the wind falls away, then slanting rain reaches the overlook. Listen for the delay between lightning and thunder. Switch to [Trail](https://maxliebscher.github.io/AllWeatherJS/?front&view=grove) or [Leaf](https://maxliebscher.github.io/AllWeatherJS/?front&view=leaf) to see the same passage under the canopy.
+
+<a href="https://maxliebscher.github.io/AllWeatherJS/?front"><img src="docs/media/strike.webp" width="100%" alt="A branching bolt lights the low clouds over the far slope as the first drops reach the overlook"></a>
 
 AllWeatherJS gives your scene one weather simulation. The same wind moves the clouds, carries the rain and stirs the trees. The sky supplies cloud shadows and a reflection you can sample on water. Your materials can follow the water left on leaves, clothes and soil as each dries at its own rate.
 
@@ -32,13 +34,17 @@ AllWeatherJS gives your scene one weather simulation. The same wind moves the cl
 Choose a picture to open that moment in the live demo. Drag to look around, scrub the clock to move the sun, or press **Space** to hold the weather still. **Home** restores the starting view, time and preset. The address bar keeps the settings you change, including the camera and pause state.
 
 <p align="center">
-  <a href="https://maxliebscher.github.io/AllWeatherJS/?season=summer"><img src="docs/media/summer.webp" width="49%" alt="High Summer. Bright cumulus and sunlit green hills in the afternoon"></a>
-  <a href="https://maxliebscher.github.io/AllWeatherJS/?season=autumn"><img src="docs/media/autumn.webp" width="49%" alt="Golden Storm. Low autumn sunlight under dark clouds"></a>
+  <a href="https://maxliebscher.github.io/AllWeatherJS/?season=summer"><img src="docs/media/summer.webp" width="49%" alt="August ’96. Sunlit green hills in the afternoon heat"></a>
+  <a href="https://maxliebscher.github.io/AllWeatherJS/?season=autumn"><img src="docs/media/autumn.webp" width="49%" alt="Indian Summer. Low autumn sunlight under dark clouds"></a>
   <a href="https://maxliebscher.github.io/AllWeatherJS/?season=winter"><img src="docs/media/winter.webp" width="49%" alt="Winter ’98. Pink sunset over snow-covered firs"></a>
-  <a href="https://maxliebscher.github.io/AllWeatherJS/?season=spring"><img src="docs/media/spring.webp" width="49%" alt="Spring 1900. Pink blossoms in morning light"></a>
+  <a href="https://maxliebscher.github.io/AllWeatherJS/?season=spring"><img src="docs/media/spring.webp" width="49%" alt="Wien 1900. Pink blossoms in morning light"></a>
+  <a href="https://maxliebscher.github.io/AllWeatherJS/?season=after"><img src="docs/media/after.webp" width="49%" alt="After rain. A rainbow above mist lifting from the trees"></a>
+  <a href="https://maxliebscher.github.io/AllWeatherJS/?season=blue"><img src="docs/media/blue.webp" width="49%" alt="Blue hour. Moonlight and drifting mist between the ridges"></a>
 </p>
 
 **Four seasons.** Each scene sets the day, sun angle, cloud field and initial moisture. Try the [autumn gale](https://maxliebscher.github.io/AllWeatherJS/?season=autumn&view=grove&time=16:38&speed=27) or [swirling snow](https://maxliebscher.github.io/AllWeatherJS/?season=winter&view=grove&preset=snow&time=09:31&snow=100&speed=9.5). Open **Weather controls** to change cloud cover, wind, precipitation and fog. Choose **Snow** to switch the rain slider to snowfall.
+
+**Storm front** starts a single passage in autumn or, from August ’96, a [summer storm](https://maxliebscher.github.io/AllWeatherJS/?season=summer&front). Pause to share a particular instant, such as the [first flash](https://maxliebscher.github.io/AllWeatherJS/?front=9.83&paused). A second click stops the sequence. Choosing a scene, weather preset or weather slider returns control to you. Time, camera and quality remain adjustable during the passage.
 
 <p align="center">
   <a href="https://maxliebscher.github.io/AllWeatherJS/?view=grove&amp;preset=clear&amp;time=16:50"><img src="docs/media/grove-clear.webp" width="49%" alt="Late light falling through the canopy onto a woodland trail"></a>
@@ -127,6 +133,7 @@ During teardown, stop the animation loop, dispose the precipitation and sky cont
 | Guide | What it provides |
 | --- | --- |
 | [Weather](docs/weather.md) | Solar time, seasons, wind, seeded forecasts, localized rain, wetting and drying, lightning events |
+| [Storm front](docs/weather.md#moving-storm-front) | A sampleable moving front, wind-driven crowns, lightning geometry, airborne particles and mist |
 | [Sky and air](docs/sky.md) | Volumetric clouds, twilight, moonlight, shadow projection, finite-path fog and sky reflections |
 | [WebGPU](docs/webgpu.md) | Native renderer setup, TSL cloud shadows, camera rigs, render targets and backend checks |
 | [Rain and snow](docs/precipitation.md) | Camera-relative particles, roof interception, ground impacts and quality budgets |
@@ -136,12 +143,19 @@ During teardown, stop the animation loop, dispose the precipitation and sky cont
 
 `allweatherjs/weather` and `allweatherjs/runoff` have no Three.js import. The `allweatherjs/sound` and `allweatherjs/precipitation` entry points can accept data from an existing simulation. The `allweatherjs/shadow-gpu` entry point is for native node materials.
 
+### Changes in 0.2.0
+
+- Start an optional passage with `weather.setStormFront(createStormFront({ seed: 2026 }))`. Sample wind and rain elsewhere with `weather.stormFront.sample(state.passage.elapsed, x, z, out)` while a front is active. The renderer-free exports are available from `allweatherjs/weather` and `allweatherjs/storm-front`. The latter also exports `stormFieldGLSL`, `stormBendGLSL` and `writeStormUniforms`.
+- `createLightning`, `createSquall` and `createMistBanks` are optional Three.js controllers with independent teardown. Import them from the package root or the `lightning`, `squall` and `mist` subpaths. No controller starts an animation loop or opens an audio context.
+- The weather state adds `passage` and `rainbow`. The sky reads the new inputs internally. The existing `front` channel stays numeric. A passage uses its own seed and clock. The time step remains in seconds, all distances remain in metres and the depth convention follows the host. The standard sky, shadow and precipitation calls are unchanged.
+- Weather sound accepts optional `gust` and signed `windPan` controls. Existing callers retain the original wind bed. See the [rendering example](docs/weather.md#rendering-a-front) and [sound guide](docs/sound.md).
+
 ### Woodland integration notes
 
 - The root adds `createLeafRunoff`, `rainSkinGLSL` and `localAirGLSL`. The first two are also available from `allweatherjs/runoff` and `allweatherjs/rain-skin` respectively. The [example with a receiver](docs/precipitation.md#frame-a-close-shot) shows the frame order.
 - Existing precipitation calls keep their defaults and seeds. Opt in to a local volume, independent rain and snow budgets, metric drop sizes, a receiver, a ring filter and per-camera exposure or focus. Distances use metres and time uses seconds. The optional fourth argument to `update` affects rendering only.
 - Call `sky.invalidateHistory({ releaseTargets: true })` when retiring a scene that used the shared sky textures. Update the sky before sampling them again. The default call retains the allocations. Camera and depth conventions are unchanged.
-- The woodland, seasonal colour, local gusts, glass controls and additional airborne particles belong to the demo. The demo uses a 60 Hz render cap and stops drawing on idle paused frames. Its precipitation percentages describe visual intensity and do not measure millimetres per hour.
+- The woodland, seasonal colour, local gusts outside a passage and glass controls belong to the demo. The demo uses a 60 Hz render cap and stops drawing on idle paused frames. Its precipitation percentages describe visual intensity and do not measure millimetres per hour.
 
 Use the [native WebGPU example](docs/webgpu.md#render-the-sky) for a node-material scene. The live demo tries WebGPU first on a secure origin, with WebGL 2 and floating-point colour buffers as a fallback. You can also try [WebGL 2](https://maxliebscher.github.io/AllWeatherJS/?renderer=webgl) or a [smaller cloud target](https://maxliebscher.github.io/AllWeatherJS/?quality=low).
 

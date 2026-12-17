@@ -12,7 +12,7 @@ export function lightning(seed,callback){
     const wait=unit(seed+11*index+7);
     due=t+(first?1.8+wait*2.7:7+wait*14);
   }
-  return function update(s,observer){
+  function update(s,observer){
     const p=s.flash;
     if(s.storm<.15){
       // A paused clear → storm transition may occur before the old pulse
@@ -29,12 +29,14 @@ export function lightning(seed,callback){
       p.z=(observer?.z??0)-radius*Math.cos(a);
       p.y=385+unit(k+3)*197;
       p.strength=s.storm*(.62+.38*unit(k+4));
-      p.time=due;p.id=++index;
+      p.time=due;p.id++;index++;
       schedule(due,false);
       fired=true;
     }
     const age=s.time-p.time;
     s.charge=age>=0&&age<1.8?p.strength*(1-Math.exp(-age*39))*Math.exp(-age*4.68):0;
     if(fired&&age<1.8&&callback)callback({...p});
-  };
+  }
+  update.reset=()=>{active=false;due=Infinity};
+  return update;
 }

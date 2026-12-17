@@ -29,6 +29,19 @@ function drift(rng, seconds, rate) {
   }
 }
 
+// Soft, filtered broadband air. Independent state keeps legacy weather beds
+// sample-identical when no directional gust controls are supplied.
+function windWash(rate, seed) {
+  const rng = random(seed), slow = partial(360, rate), body = partial(1320, rate)
+  let low = 0, mid = 0
+  return () => {
+    const x = 2 * rng() - 1
+    low += slow * (x - low)
+    mid += body * (x - mid)
+    return 1.65 * low + .74 * (mid - low)
+  }
+}
+
 // Broad, overlapping bands for the diffuse field. In the lee of a roof the
 // high spray dies away, leaving a hollow midrange and runoff in the spout.
 function texture(rate, rng, mix, detune) {
@@ -243,6 +256,7 @@ export function weatherMixer(rate, seed, initial) {
   const mix = {}, left = texture(rate, random(seed ^ 0x4248f72f), mix, .966)
   const right = texture(rate, random(seed ^ 0xa2c021aa), mix, 1.037)
   const drops = impacts(rate, random(seed ^ 0x432fec31))
+  const wash = windWash(rate, seed ^ 0x6a09e667)
   const thunder = []
   const scale = Math.sqrt(rate / 48000), interval = controlFrames / rate
   const smooth = 1 - Math.exp(-interval / .16)
@@ -250,6 +264,7 @@ export function weatherMixer(rate, seed, initial) {
   let target = initial, head = 0, remain = 0
   let wet = 0, wind = 0, storm = 0, snow = 0, shelter = 0, drips = 0, gutter = 0
   let canopy = 0, dry = 0, bare = 0, spatter = 0, splash = 0, pipe = 0, leaf = 0
+  let front = 0, windPan = 0, gust = 0
   let shower = rng(), drip = rng(), trickle = rng(), brush = rng(), strength = 0
   const wait = () => -Math.log(Math.max(.000001, rng()))
   function control() {
@@ -266,7 +281,11 @@ export function weatherMixer(rate, seed, initial) {
     canopy = fade(canopy, target.season === 0 ? 1 : target.season === 1 ? .63 : .17, smooth)
     dry = fade(dry, target.season === 2 ? 1 : 0, smooth)
     bare = fade(bare, target.season === 3 ? 1 : 0, smooth)
-    const gust = eddy(), leaves = flicker()
+    gust = eddy()
+    const leaves = flicker()
+    const targetGust = target.gust ?? 0
+    front = fade(front, targetGust, 1 - Math.exp(-interval / (targetGust > front ? .34 : .78)))
+    windPan = fade(windPan, target.windPan ?? 0, 1 - Math.exp(-interval / .58))
     const breeze = (.48 + .74 * gust + .24 * leaves) * (wind + storm * .56) * (1 - .65 * shelter)
     const veil = wet * (.86 + .21 * leaves) * (1 - .81 * shelter)
     const soft = 1 - .65 * snow
@@ -302,12 +321,20 @@ export function weatherMixer(rate, seed, initial) {
       if ((trickle -= pipe) <= 0) { drops.tap('pipe', .32 + .68 * gutter); trickle += wait() }
       if ((brush -= leaf) <= 0) { drops.tap('leaf', .62 + .38 * dry); brush += wait() }
       if (drops.active) drops.add(l, r, i)
+      // Smooth equal-power panning lets a gust cross the listener. The
+      // filtered noise has no tuned partials or attack transient to clang.
+      if (front > .0001) {
+        const wind = wash() * front * (.22 + .12 * gust)
+        const angle = (windPan + 1) * Math.PI * .25
+        l[i] += wind * Math.cos(angle)
+        r[i] += wind * Math.sin(angle)
+      }
     }
   }
   function render(l, r, frame = head) {
     head = frame + l.length
-    const silent = !(target.rain || target.wind || target.snow || target.storm || target.drips || target.gutter) &&
-      !drops.active && wet + wind + storm + snow + drips + gutter < 1e-6
+    const silent = !(target.rain || target.wind || target.snow || target.storm || target.drips || target.gutter || target.gust) &&
+      !drops.active && front < 1e-6 && wet + wind + storm + snow + drips + gutter < 1e-6
     if (silent) {
       l.fill(0)
       r.fill(0)

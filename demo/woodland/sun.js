@@ -112,6 +112,13 @@ export function makeSun(renderer,world,makeMaterial,quality){
     }else if(theme==='summer'){
       u.beam.value.multiplyScalar(1.12);
       u.dome.value.multiply(summer);
+    }else if(theme==='after'||theme==='blue'){
+      palette.x=-1;
+      if(theme==='blue'){
+        u.skyMist.value.addScaledVector(moonMist,s.moonlight);
+        u.dome.value.addScaledVector(moonMist,.68*s.moonlight);
+        u.shaft.value.copy(u.beam.value).multiplyScalar(1.62*opening);
+      }
     }
     const fog=.041+.145*s.fog+.104*s.rain+.033*s.snow+.101*s.snow**3+.057*s.rain**4+.016*palette.y*sunbreak;
     u.climate.value.set(s.leafWater,fog,Math.max(s.snow*.58,s.snowCover),s.wetness);
@@ -146,6 +153,7 @@ export function makeSun(renderer,world,makeMaterial,quality){
   return {u,update,detail,invalidate(){previous=undefined},dispose(){target.dispose();caster.dispose()}};
 }
 const lightning=new Vector3(.69,.85,1.18);
+const moonMist=new Vector3(.036,.09,.19);
 const golden=new Vector3(1.,.43,.107),frost=new Vector3(.54,.72,1.37);
 const ice=new Vector3(.55,.74,1.41),rose=new Vector3(.94,.38,.54);
 const blossom=new Vector3(.83,.71,.67),summer=new Vector3(1.13,1.06,1.02);

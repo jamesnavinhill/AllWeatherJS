@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialScene,initialWeather,initialView,moments,viewLink,overrides} from '../demo/start.js';
 import {Group,PerspectiveCamera} from 'three';
-import {createSquall,gust} from '../demo/squall.js';
+import {gust} from '../demo/squall.js';
+import {createSquall} from '../src/squall.js';
 import {ridge} from '../demo/terrain.js';
 import {createWeather,presets} from '../src/weather.js';
 

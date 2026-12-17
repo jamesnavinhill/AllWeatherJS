@@ -16,6 +16,7 @@ const built = await build({
       if (id !== entry) return
       return [
         "export { createWeatherSky, createWeather, createPrecipitation, prepareSky, shadowLookup } from 'allweatherjs'",
+        "export { createStormFront, createLightning, createSquall, createMistBanks } from 'allweatherjs'",
         "export { createCloudShadow } from 'allweatherjs/shadow-gpu'",
         "export { REVISION, Scene, PerspectiveCamera, WebGLRenderer, LinearSRGBColorSpace, OrthographicCamera,",
         "  Mesh, PlaneGeometry, ShaderMaterial, DataTexture, LinearFilter, Group, Vector3, Vector4,",
@@ -243,6 +244,39 @@ try {
         throw new Error('Missing history reuse, stationary hold or shadow refresh')
       }
       particles.dispose()
+      // Check the optional modules in the same scene on both entry points.
+      // Use the entire sequence, including the second strike and the frame
+      // after teardown, so stale buffers and stationary histories are visible.
+      const front = api.createStormFront({ seed: 2026 })
+      const rig = api.createWeather({ seed: 2026, stormFront: front, hour: 17.12, day: 276, north: 60 })
+      const bolt = api.createLightning({ scene, seed: 2026 })
+      const spray = await api.createSquall(renderer)
+      const banks = api.createMistBanks({ scene, groundAt: () => 0, radius: 300, count: 36 })
+      camera.position.set(0, 1.5, 0)
+      camera.rotation.set(.14, .24, 0, 'YXZ')
+      const far = camera.far
+      camera.far = 6000
+      camera.updateProjectionMatrix()
+      spray.attach(scene)
+      for (const [label, t] of [['approach', 5], ['channel', 9.83], ['squall', 14],
+        ['return', 17.119], ['clearing', 23], ['retired', 30]]) {
+        const dt = t - rig.state.time
+        const s = rig.update(dt, camera.position)
+        sky.update(s)
+        bolt.update(camera, s)
+        if (bolt.visible !== (label === 'channel' || label === 'return')) throw new Error('Unexpected strike at ' + t)
+        spray.advect(s, dt)
+        spray.update(camera, s, 'autumn', 'low', { groundY: 0 })
+        banks.update(camera, s, label === 'clearing' ? .4 : 0)
+        renderer.render(scene, camera)
+        compare(label, read(renderer), native)
+      }
+      spray.dispose()
+      bolt.dispose()
+      banks.dispose()
+      camera.far = far
+      camera.updateProjectionMatrix()
+      sky.invalidateHistory()
       cameraCut(renderer, scene, sky, climate, native)
       sky.dispose()
       for (const key of ['geometries', 'textures', 'renderTargets']) {

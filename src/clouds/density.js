@@ -1,4 +1,5 @@
 import {cloudBase,shift,slope,cellPeriod,fieldOffset,rainCore,rainEdge} from '../weather/column.js';
+import {stormFieldGLSL} from '../storm-front.js';
 export {cloudBase};
 
 // Curvature here limits the optical path to distant clouds.
@@ -25,6 +26,7 @@ uniform float rainFront,airSpeed;
 const vec3 fieldBias=vec3(${fieldOffset});
 const float airRadius=${radius.toFixed(5)},baseHeight=${cloudBase}.0,layerDepth=${cloudDepth}.0;
 const float topHeight=baseHeight+layerDepth;
+${stormFieldGLSL}
 vec2 cloudGrain(vec3 uv,float level){
   return textureLod(cloudNoise,uv,level).rg;
 }
@@ -124,6 +126,32 @@ float cloudDensity(vec3 p,float h,float level,bool fine){
   stratus+=front*(water-.5)*.136;
   mass=max(mass,stratus-.296*(1.-front));
   mass-=.98*(1.-smoothstep(.0,.31,cloud));
+  if(stormTiming.y>0.){
+    // A cold outflow rolls under the growing towers. The anvil extends
+    // ahead of the rain. Use the same volume for view and light rays.
+    vec2 localCell=stormCell(p.xz);
+    float age=localCell.x+1.67*(lift.r-.48)+.72*(billow.r-.48);
+    float line=smoothstep(6.7,10.4,age)-smoothstep(17.,21.3,age);
+    float wake=smoothstep(18.,22.,age);
+    float curl=.25*(billow.g-.47)+.15*(lift.g-.43)+.11*(weather-.47);
+    float rollAge=age-7.5+.62*sin(h*10.+2.8*billow.g);
+    float roll=.22-.087*rollAge*rollAge-2.9*(h-.26)*(h-.26)+curl;
+    float trunk=.23-.46*abs(h-.41)+curl+.21*(cell.g-.48)-.57*(1.-line);
+    float capAge=age+1.55*(billow.g-.49);
+    float anvil=.104-.84*abs(h-.794)+.58*curl
+      -.48*(1.-smoothstep(2.9,6.1,capAge)+smoothstep(18.9,23.,capAge));
+    float ragged=-.072+.66*(billow.r-.495)+.4*(billow.g-.46)+.34*(lift.r-.48);
+    float leading=1.-smoothstep(5.4,8.2,age);
+    float gap=1.-smoothstep(.18,1.34,abs(dot(p.xz-stormAxis.zw,vec2(-sunDir.z,sunDir.x))*.004
+      +.21+.53*(billow.r-.47)));
+    float opening=smoothstep(19.,22.7,stormTiming.x);
+    float split=opening*(1.-smoothstep(24.,28.,stormTiming.x));
+    float torn=mass-.24*leading-.075*wake+.095*(cell.r-.5);
+    float back=.092-.59*abs(h-.27)+1.08*curl+.27*(cell.g-.48)-.32*(1.-split);
+    float body=max(max(back,torn),max(roll,max(trunk,anvil)))-.48*opening*wake*gap;
+    mass=mix(mass,body,stormTiming.y);
+    base+=stormTiming.y*ragged*max(line,smoothstep(-.04,.15,roll));
+  }
   if(mass<-.17)return 0.;
   if(fine){
     vec3 fold=q+(billow.g-.45)*92.*vec3(1.,-.7,.45);
@@ -133,6 +161,7 @@ float cloudDensity(vec3 p,float h,float level,bool fine){
     // Curl shreds along the edge without drilling holes in dense interiors.
     float shred=fray.r-.503+.64*(fray.g-.5);
     float curls=erosion*(.64+.79*h)+.09*shred;
+    if(stormTiming.y>0.)curls*=1.+.87*stormTiming.y*(1.-smoothstep(.15,.43,h));
     base+=.49*curls;
     mass+=1.01*curls;
     if(mass<.115||base<.078){

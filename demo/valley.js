@@ -6,6 +6,9 @@ import {needles} from './needles.js';
 import {ridge,relief,lake,firs,treeCover} from './terrain.js';
 import {seasonLight} from './season-light.js';
 import {frameTree} from './overlook.js';
+import {stormBendGLSL,writeStormUniforms} from '../src/storm-front.js';
+import {soakedAir} from '../src/clouds/curtain.js';
+import {createMistBanks} from '../src/mist.js';
 
 const vertexShader=/*glsl*/`
 #ifdef FIR
@@ -14,6 +17,7 @@ attribute vec3 grain;
 varying vec2 tile;
 uniform vec2 wind;
 uniform float time;
+${stormBendGLSL}
 #endif
 varying vec3 site,n;
 varying float green;
@@ -25,7 +29,7 @@ void main(){
     float a=6.28*grain.x+position.y*grain.z*.085;
     vec2 side=mat2(cos(a),-sin(a),sin(a),cos(a))*position.xz;
     float sway=sin(dot(root.xz,vec2(.17,.14))+time*1.7);
-    site.xz=side*(.76+grain.z*.58)+wind*.0023*sway*position.y*position.y;
+    site.xz=side*(.76+grain.z*.58)+(wind*.0023*sway+stormBend(root.xz))*position.y*position.y;
     n=normalize(vec3(side.x,0.,side.y))*sign(uv.x-.5);
     site=site*root.w+root.xyz;
     green=.63+grain.y*.68;
@@ -57,6 +61,12 @@ uniform vec4 layers;
 ${aerialPerspective}
 ${shadowLookup}
 ${airShafts}
+#ifdef WATER
+#else
+  uniform float passing;
+  uniform vec3 stroke;
+  ${soakedAir}
+#endif
 float hash(vec2 p){
   vec3 r=fract(p.xyx*vec3(.1031,.0832,.0973));
   r+=dot(r,r.yxz+25.37);
@@ -155,7 +165,14 @@ void main(){
     }
     col=mix(albedo*(1.-wet*.41),vec3(.59,.66,.82),cap);
     col*=light+ll*sunlit*1.26;
-    col+=vec3(.12,.19,.28)*glow;
+    if(passing>0.){
+      vec2 veil=groundShower(site-cameraPosition);
+      col*=1.-passing*veil.x*.34;
+      col=mix(col,rainDistanceColour(horizon,veil.x,veil.y),passing*.65*veil.y);
+    }
+    vec3 channel=stroke-site;
+    float strikeLight=(.15+.81*max(0.,dot(N,normalize(channel))))/(1.+.000002*dot(channel,channel));
+    col+=vec3(.45,.69,1.)*glow*(.026+strikeLight*(.245+albedo));
   #endif
   float tr=weatherTransmission(layers,d,cameraPosition.y,site.y);
   vec3 cool=mix(vec3(.061,.13,.255),vec3(.017,.028,.049),night);
@@ -168,10 +185,11 @@ void main(){
 
 const uniform=value=>({value});
 export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant){
-  let film;
+  let film,banks;
   const firAtlas=needles();
   const far=firs(true),near=firs(),stands=treeCover(near,far);
   const u={...sky.reflection,toView:uniform(new T.Matrix3()),layers:uniform(new T.Vector4()),firAtlas:uniform(firAtlas),stands:uniform(stands),...sky.shadowUniforms,time:uniform(0),wind:uniform(new T.Vector2()),
+    stroke:uniform(new T.Vector3()),stormAxis:uniform(new T.Vector4()),stormTiming:uniform(new T.Vector4()),passing:uniform(0),
     wet:uniform(0),night:uniform(0),mist:uniform(0),flurry:uniform(0),snow:uniform(0),glow:uniform(0),
     sun:uniform(new T.Vector3()),power:uniform(0),foliage:uniform(-1),
     beam:uniform(new T.Color()),horizon:uniform(new T.Color())};
@@ -196,13 +214,27 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant){
       u.toView.value.setFromMatrix4(camera.matrixWorldInverse);
       airProfile(s,0,u.layers.value);
       u.layers.value.y*=2.16;
-      u.layers.value.w+=.0064*s.snow**3+.0054*s.rain**3;
+      u.layers.value.w+=.0064*s.snow**3+(.0054-.0051*(s.passage?.weight??0))*s.rain**3;
+      u.stroke.value.copy(s.flash);
       u.time.value=s.time;u.wind.value.set(s.windX,s.windZ);
+      writeStormUniforms(s.passage,u.stormAxis.value,u.stormTiming.value);
+      u.passing.value=s.passage?.weight??0;
+      const age=s.passage?.phase??0;
+      const mist=(theme==='after'?.4:theme==='blue'?.76:.33*T.MathUtils.smoothstep(age,19.5,23)*
+        (1-T.MathUtils.smoothstep(age,26,30)))*(1-s.rain);
+      if(mist>.001)banks??=createMistBanks({scene:group,seed:313,count:248,
+        groundAt(x,z){const y=ridge(x,z);return y>lake+3?y:null}});
+      banks?.update(camera,s,mist);
       u.night.value=s.night;u.wet.value=s.wetness;u.mist.value=s.fog;
       u.snow.value=Math.max(s.snowCover,s.snow*.59);
       u.flurry.value=s.snow;u.glow.value=s.charge;
       u.sun.value.copy(s.sun);u.power.value=s.sunlight;
       u.horizon.value.copy(s.horizon);u.beam.value.copy(s.tint);
+      if(theme==='blue'&&s.moonlight>0){
+        u.sun.value.copy(s.moon);
+        u.power.value+=.3*s.moonlight;
+        u.beam.value.setRGB(.34,.54,.99);
+      }
     },
     get surface(){
       film??=seasonLight(renderer,gpuPass);
@@ -214,7 +246,7 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant){
       film.render(scene,camera,state,theme);
     },
     dispose(){
-      film?.dispose();tree?.dispose();
+      film?.dispose();banks?.dispose();tree?.dispose();
       group.removeFromParent();firAtlas.dispose();stands.dispose();
       for(const m of group.children){m.geometry.dispose();m.material.dispose()}
     }

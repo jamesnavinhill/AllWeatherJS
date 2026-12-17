@@ -4,6 +4,7 @@ import {nextWeather} from './weather/forecast.js';
 import {illuminate} from './weather/solar.js';
 import {lightning} from './weather/lightning.js';
 
+export {createStormFront} from './storm-front.js';
 export {sunPosition} from './weather/solar.js';
 export {nextWeather} from './weather/forecast.js';
 
@@ -50,11 +51,11 @@ function amount(dt,previous,goal,wets,dries){
 export function createWeather({
   preset='fair',hour=17+40/60,day=225,latitude=39,north=0,season=0,
   direction=249,seed=0,timeScale=1,forecastEvery=0,localRain=false,
-  transition=3,flashes=true,onLightning
+  transition=3,flashes=true,onLightning,stormFront=null,rainbow=0
 }={}){
-  if(![hour,day,latitude,north,season,direction,seed,timeScale,forecastEvery,transition].every(Number.isFinite)||
+  if(![hour,day,latitude,north,season,direction,seed,timeScale,forecastEvery,transition,rainbow].every(Number.isFinite)||
     Math.abs(latitude)>90||!Number.isInteger(season)||season<0||season>3||
-    transition<0||timeScale<0||forecastEvery<0||forecastEvery>0&&forecastEvery<1){
+    rainbow<0||rainbow>1||transition<0||timeScale<0||forecastEvery<0||forecastEvery>0&&forecastEvery<1){
     throw new RangeError('Invalid climate or time settings');
   }
   const map=localRain?coverageMap():null;
@@ -71,10 +72,10 @@ export function createWeather({
   };
   const x=bits(seed|0)*12672,z=bits(Math.imul(seed|0,587))*12672;
   const s={
-    ...goal,time:0,hour:wrap(hour,24),day:1+wrap(day-1,365),season,
+    ...goal,time:0,hour:wrap(hour,24),day:1+wrap(day-1,365),season,rainbow,
     flow:{x,y:0,z},airTravel:0,windX:0,windZ:0,wind:0,
     sun:{},moon:{},horizon:{},tint:{},
-    front:goal.rain,charge:0,flash:{id:0,x:0,y:0,z:0,time:-2,strength:0},
+    passage:null,front:goal.rain,charge:0,flash:{id:0,x:0,y:0,z:0,time:-2,strength:0},
     wetness:goal.rain,leafWater:goal.rain,fabric:goal.rain,snowCover:goal.snow
   };
   function wind(){
@@ -84,7 +85,54 @@ export function createWeather({
     s.windX=.45*s.speed*Math.sin(bearing);
     s.windZ=-.45*s.speed*Math.cos(bearing);
   }
-  function advance(dt,observer){
+  let active=null,start=0,lastEvent=-1,pending=false;
+  const cell={},background={},eye={x:0,z:0};
+  function copyBase(to,from){
+    to.clouds=from.clouds;to.speed=from.speed;to.front=from.front;
+    to.fog=from.fog;to.snow=from.snow;to.storm=from.storm;
+  }
+  function setStormFront(front){
+    if(front!==null&&(typeof front?.sample!=='function'||!Number.isFinite(front.duration)||
+      front.duration<=0||!Array.isArray(front.events)))throw new TypeError('Expected a storm front or null');
+    if(!front&&!active)return s;
+    if(active)copyBase(s,background);
+    active=front;start=s.time;lastEvent=-1;pending=false;
+    s.passage=null;s.charge=0;s.flash.strength=0;
+    flash.reset();
+    if(front){
+      copyBase(background,s);
+      cell.travel=cell.coveredTime=0;
+    }
+    return update(0,eye);
+  }
+  function passage(dt,observer,travel){
+    copyBase(background,s);
+    const distance=cell.travel,covered=cell.coveredTime;
+    const p=s.passage=active.sample(s.time+dt-start,observer?.x,observer?.z,cell);
+    const w=p.weight;
+    const extra=p.travel-distance;
+    const replace=dt>0?travel*clamp((p.coveredTime-covered)/dt):0;
+    s.airTravel+=(extra-replace)*.306;
+    s.flow.x-=1.531*(extra*p.axisX-replace*Math.sin(bearing));
+    s.flow.z-=1.531*(extra*p.axisZ+replace*Math.cos(bearing));
+    s.flow.y=-.038*s.airTravel;
+    s.speed=blend(s.speed,p.speed,w);
+    s.wind=clamp(s.speed/7.5,0,2);
+    s.windX=blend(s.windX,p.windX,w);s.windZ=blend(s.windZ,p.windZ,w);
+    s.front=blend(s.front,p.band,w);s.rain=blend(s.rain,p.rain,w);
+    s.storm=blend(s.storm,p.storm,w);s.snow*=1-w;
+    s.clouds=blend(s.clouds,p.clouds,w);s.fog=blend(s.fog,p.fog,w);
+    if(!flashes){p.bolt=p.charge=0;return}
+    s.charge=p.charge;
+    if(p.event>lastEvent){
+      lastEvent=p.event;
+      const event=active.events[p.event];
+      Object.assign(s.flash,event,{time:start+event.time,id:s.flash.id+1});
+      pending=true;
+    }
+  }
+  function step(dt,observer){
+    if(active)copyBase(s,background);
     const t=transition===0?1:mix(dt,transition);
     const fall=transition===0?1:mix(dt,transition*1.35);
     const travel=dt*goal.speed+transition*(s.speed-goal.speed)*t;
@@ -100,6 +148,7 @@ export function createWeather({
     s.clouds=blend(s.clouds,goal.clouds,t);
     s.fog=blend(s.fog,goal.fog,t);
     s.rain=s.front*rainFactor(observer);
+    if(active)passage(dt,observer,travel);
     const sun=1.28-.82*s.clouds;
     s.wetness=amount(dt,s.wetness,s.rain,4.4,39/sun);
     s.fabric=amount(dt,s.fabric,s.rain,3.3,25/sun);
@@ -109,13 +158,32 @@ export function createWeather({
     const h=s.hour+dt*timeScale/3600;
     s.day=1+wrap(s.day-1+Math.floor(h/24),365);
     s.hour=wrap(h,24);
-    if(flashes)flash(s,observer);
+    if(!active&&flashes)flash(s,observer);
+  }
+  function advance(dt,observer){
+    const end=s.time+dt;
+    // Only subdivide the finite passage, so a long jump still costs at
+    // most ten samples per second of the front, not the entire time jump.
+    while(active&&s.time<end){
+      const stop=start+active.duration;
+      const next=Math.min(stop,end,s.time+.1);
+      step(next-s.time,observer);
+      s.time=next;
+      if(next>=stop-1e-9){
+        active=null;s.passage=null;s.charge=0;s.flash.strength=0;
+      }
+    }
+    if(dt===0||s.time<end)step(end-s.time,observer);
   }
   function rainFactor(observer){
     return map&&s.front>0?columnRate(rainSource(map,observer?.x??0,observer?.z??0,s.flow,s.windX,s.windZ)):1;
   }
   function set(value,{immediate=false}={}){
     const patch=conditions(value);
+    if(active)setStormFront(null);
+    return apply(value,patch,immediate);
+  }
+  function apply(value,patch,immediate){
     Object.assign(goal,patch);
     name=typeof value==='string'?value:'custom';
     if(immediate){
@@ -130,13 +198,19 @@ export function createWeather({
   function update(dt,observer){
     if(!Number.isFinite(dt)||dt<0||dt>86400)throw new RangeError('dt must be 0 to 86400 seconds');
     if(observer&&(!Number.isFinite(observer.x)||!Number.isFinite(observer.z)))throw new TypeError('Expected observer.x and observer.z');
+    eye.x=observer?.x??0;eye.z=observer?.z??0;
     const end=s.time+dt;
     while(forecastEvery>0&&(epoch+1)*forecastEvery<=end){
       advance((epoch+1)*forecastEvery-s.time,observer);
-      set(nextWeather({season,hour:s.hour,day:s.day,weather:name},++epoch+(seed|0)));
+      const next=nextWeather({season,hour:s.hour,day:s.day,weather:name},++epoch+(seed|0));
+      apply(next,conditions(next),false);
     }
     advance(end-s.time,observer);
     illuminate(s,latitude,north);
+    if(pending){
+      pending=false;
+      if(active&&onLightning&&s.time-s.flash.time<1.6)onLightning({...s.flash});
+    }
     return s;
   }
   function setHour(h){
@@ -148,8 +222,9 @@ export function createWeather({
   function setDirection(degrees){
     if(!Number.isFinite(degrees))throw new TypeError('Expected a finite bearing');
     bearing=wrap(degrees,360)*Math.PI/180;
-    wind();
+    if(active)update(0,eye);else wind();
   }
-  update(0);
-  return {state:s,set,setHour,setDirection,update,get preset(){return name}};
+  if(stormFront!==null)setStormFront(stormFront);else update(0);
+  return {state:s,set,setHour,setDirection,setStormFront,update,
+    get stormFront(){return active},get preset(){return name}};
 }

@@ -28,7 +28,7 @@ uniform mat4 cameraBasis;
 uniform float aspect,tanFov,jitter;
 uniform vec2 pixelSize,offset;
 uniform int steps,mode,lightSteps;
-uniform float sampleBudget;
+uniform float sampleBudget,bow;
 ${volume}
 ${cloudShape}
 ${airLight}
@@ -90,9 +90,16 @@ vec4 trace(vec3 ray){
         float lightDepth=sunlight(p,y,solarRise,density);
         float ceiling=lightSteps<4?density:cloudDensity(p+skyAxis*33.,y+33./layerDepth,.83,false);
         vec3 radiance=lightCloud(lightDepth,density,y,mu,front,sunGain,ceiling);
+        if(stormTiming.y>0.){
+          float belly=(1.-smoothstep(.09,.62,y))*stormTiming.y;
+          float heavy=belly*smoothstep(.13,2.1,lightDepth+.71*ceiling);
+          radiance*=mix(vec3(1.),vec3(.39,.5,.68),heavy);
+        }
         if(charge>0.){
           vec3 strike=(p-flashPoint)*vec3(.003,.004,.003);
-          radiance+=vec3(.59,.72,1.)*charge*(.032+3.3*exp(-dot(strike,strike)));
+          float nearby=dot(strike,strike);
+          float scattered=3.3*exp(-nearby)+stormTiming.y*12.*exp(-nearby*3.1);
+          radiance+=vec3(.59,.72,1.)*charge*(.032+scattered);
         }
         float air=exp(-distance*(.000059+.000086*front+.00112*haze+.000056*(1.-smoothstep(.023,.16,h))));
         radiance=mix(horizonColor*vec3(.58,.68,.87),radiance,air);
@@ -125,6 +132,18 @@ vec4 trace(vec3 ray){
     vec3 mist=rainDistanceColour(horizonColor,cell.x,cell.y);
     float belt=(1.-smoothstep(.012,.39,h))*smoothstep(-.075,.026,h);
     colour=mix(colour,mist,belt*(.32*rainfall+.52*cell.y));
+  }
+  // Primary bow in angular space about the antisolar direction. Falling
+  // droplets are in front of the sky but behind opaque scene geometry.
+  if(bow>.001&&sunCos<-.69&&h>.0){
+    float radius=acos(clamp(-sunCos,.0,1.));
+    vec3 channel=(vec3(.736,.719,.701)-radius)*69.;
+    vec3 spectrum=exp(-channel*channel);
+    vec2 drops=cloudGrain((origin+ray*1050.+flow)*.00046,1.4);
+    float column=.54+.53*smoothstep(.22,.62,drops.g);
+    float visible=smoothstep(.0,.072,h)*bow*column;
+    float inner=1.-smoothstep(.684,.734,radius);
+    colour+=visible*(spectrum*vec3(.24,.182,.194)+vec3(.035,.035,.038)*inner);
   }
   if(mode==1)colour=vec3(1.-trans);
   if(mode==2)colour=vec3(weatherAt(origin+ray*800.+flow));

@@ -11,6 +11,7 @@ varying vec2 uvSky;
 uniform sampler2D plate;
 uniform vec2 flip,texel;
 uniform vec4 calendar;
+uniform vec4 shimmer;
 uniform mat3 toRay;
 uniform vec3 sunlight;
 vec3 develop(vec3 rgb,vec3 ray){
@@ -55,9 +56,28 @@ vec3 develop(vec3 rgb,vec3 ray){
 }
 void main(){
   vec2 p=vec2(uvSky.x,flip.x+flip.y*uvSky.y);
-  vec3 rgb=texture2D(plate,p).rgb;
   vec3 ray=normalize(toRay*vec3(uvSky*2.-1.,1.));
+  if(shimmer.y>.001){
+    // Narrow layers of rising warm air displace distant silhouettes
+    // most at grazing angles. The UI is composited afterwards.
+    float lift=ray.y*280.-shimmer.x*4.9;
+    float lane=ray.x*115.+ray.z*76.;
+    float plume=sin(lane+sin(lift*.47))+.6*sin(2.31*lane-.44*lift);
+    float fade=1.-smoothstep(.0,.187,abs(ray.y+.042));
+    p+=vec2(.00039*plume,.00135*sin(lift+plume*1.76))*fade*shimmer.y;
+  }
+  vec3 rgb=texture2D(plate,p).rgb;
   if(calendar.x>=0.)rgb=develop(rgb,ray);
+  if(shimmer.z>.001){
+    float dusk=exp(-abs(ray.y-.025)*6.1);
+    float openSky=smoothstep(-.088,.167,ray.y);
+    vec3 lastLight=mix(vec3(.025,.051,.15),vec3(.11,.072,.149),dusk);
+    rgb+=shimmer.z*lastLight*(.12+.79*openSky)*(.26+.82*dusk);
+  }
+  if(shimmer.w>.001){
+    float glow=smoothstep(.13,.74,dot(rgb,vec3(.22,.69,.09)));
+    rgb*=mix(vec3(1.),mix(vec3(.89,.97,1.14),vec3(1.13,1.02,.91),glow),shimmer.w);
+  }
   vec2 xy=uvSky-.5;
   float vignette=1.-step(0.,calendar.x)*.24*dot(xy,xy);
   gl_FragColor=vec4(rgb*vignette,1.);
@@ -72,7 +92,8 @@ export function seasonLight(renderer,factory){
   const native=renderer.isWebGPURenderer,flip=native?new Vector2(1,-1):new Vector2(0,1);
   const size=new Vector2(),calendar=new Vector4(),toRay=new Matrix3(),screen=new Matrix3();
   const sunlight=new Vector3(),texel=new Vector2();
-  const uniforms=Object.fromEntries(Object.entries({plate:target.texture,flip,calendar,toRay,sunlight,texel})
+  const shimmer=new Vector4();
+  const uniforms=Object.fromEntries(Object.entries({plate:target.texture,flip,calendar,toRay,sunlight,texel,shimmer})
     .map(([k,value])=>[k,{value}]));
   const material=native?factory(uniforms,shader,'season'):new ShaderMaterial({
     uniforms,fragmentShader:shader,
@@ -86,6 +107,8 @@ export function seasonLight(renderer,factory){
     renderer.getDrawingBufferSize(size);
     target.setSize(size.x,size.y);texel.set(1/size.x,1/size.y);
     calendar.set(theme?s.season:-1,s.sunset,s.rain,s.night);
+    shimmer.set(s.time%4096,theme==='summer'?s.sunlight*(1-s.rain):0,
+      theme==='blue'?s.night:0,theme==='after'?s.sunlight:0);
     sunlight.copy(s.sun);
     const p=camera.projectionMatrix.elements;
     toRay.setFromMatrix4(camera.matrixWorld).multiply(screen.set(1/p[0],0,p[8]/p[0],0,1/p[5],p[9]/p[5],0,0,-1));

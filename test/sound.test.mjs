@@ -41,6 +41,33 @@ test('seeded stereo stays repeatable across render block boundaries without recy
   assert.equal(analyse(render(clear)[0]).peak, 0)
 })
 
+test('omitted gust controls retain the original samples and a soft front moves across stereo', () => {
+  assert.deepEqual(render(squall), render({ ...squall, gust: 0, windPan: 0 }))
+
+  function movingFront(block) {
+    const mix = weatherMixer(rate, 91, { ...clear, gust: 1, windPan: -1 })
+    const l = new Float32Array(5 * rate), r = l.slice()
+    let frame = 0
+    while (frame < l.length) {
+      if (frame === 2 * rate) mix.update({ ...clear, gust: 1, windPan: 1 })
+      const count = Math.min(block, l.length - frame, frame < 2 * rate ? 2 * rate - frame : block)
+      mix.render(l.subarray(frame, frame + count), r.subarray(frame, frame + count), frame)
+      frame += count
+    }
+    return [l, r]
+  }
+
+  const first = movingFront(128), [left, right] = first
+  assert.deepEqual(first, movingFront(257))
+  const earlyLeft = analyse(left.subarray(rate / 2, rate))
+  const earlyRight = analyse(right.subarray(rate / 2, rate))
+  const lateLeft = analyse(left.subarray(4 * rate, 5 * rate))
+  const lateRight = analyse(right.subarray(4 * rate, 5 * rate))
+  assert.ok(earlyLeft.rms > .002 && earlyLeft.rms > 2.3 * earlyRight.rms)
+  assert.ok(lateRight.rms > .002 && lateRight.rms > 2.3 * lateLeft.rms)
+  assert.ok(Math.max(earlyLeft.peak, earlyRight.peak, lateLeft.peak, lateRight.peak) < .25)
+})
+
 test('the canopy, leaf fall, winter branches and storm have distinct spectra', () => {
   const tones = [0, 1, 2, 3].map(season => analyse(render({ season, wind: .7 })[0]))
   const [summer, spring, autumn, winter] = tones
@@ -140,6 +167,11 @@ test('host permission, pending loads, ramped gain and teardown belong to the con
   audio.update({ season: 'winter', rain: 2 })
   assert.equal(messages.at(-1).weather.season, 3)
   assert.equal(messages.at(-1).weather.rain, 1)
+  audio.update({ windPan: -1.7, gust: .72 })
+  assert.equal(messages.at(-1).weather.windPan, -1)
+  assert.equal(messages.at(-1).weather.gust, .72)
+  audio.update({ windPan: .8 })
+  assert.equal(messages.at(-1).weather.windPan, .8)
   assert.throws(() => audio.update({ rain: .33, wind: NaN }), /finite/)
   audio.update({ rain: .33 })
   assert.equal(messages.at(-1).weather.rain, .33)

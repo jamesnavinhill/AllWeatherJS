@@ -63,11 +63,12 @@ void main(){
 
 export function createSkyHistory(){
   const view=new T.Matrix4(),oldView=new T.Matrix4(),world=new T.Matrix4();
-  let charge=0,scaled=false;
+  let charge=0,bow=0,scaled=false;
   const projection=new T.Matrix4(),horizon=new T.Color(),sun=new T.Vector3(),eye=new T.Vector3(),wind=new T.Vector3();
   const prevLens=new T.Vector2(),oldForward=new T.Vector3(),forward=new T.Vector3();
   const prevOffset=new T.Vector4(0,0,0,0);
   const weights=new T.Vector2();
+  const timing=new T.Vector4(0,0,0,0),axis=new T.Vector4(0,0,0,0);
   const toPrevious=new T.Matrix3(),moved=new T.Vector3(),turn=new T.Matrix3();
   const samples=[[-.25,.25],[.25,-.25],[-.25,-.25],[.25,.25]];
   const resolve={
@@ -85,6 +86,7 @@ export function createSkyHistory(){
       sun.distanceTo(u.sunDir.value),weights.distanceTo(u.lightMix.value),Math.abs(u.cloud.value-cover),
       Math.abs(u.night.value-night),Math.abs(u.sunset.value-evening),Math.abs(u.haze.value-mist),
       Math.abs((u.charge?.value??0)-charge)*.8,Math.abs(u.rainfall.value-rain),Math.abs(u.snowfall.value-snow),
+      Math.abs((u.bow?.value??0)-bow),
       Math.abs(u.rainFront.value-front),Math.abs(u.airSpeed.value-speed)*.25
     ):Infinity;
     const lens=camera.projectionMatrix.elements,old=projection.elements;
@@ -92,7 +94,8 @@ export function createSkyHistory(){
     // rays. A changed focal length, shift or skew does.
     const shift=Math.max(Math.abs(lens[8]-old[8]),Math.abs(lens[9]-old[9]),
       Math.abs(lens[1]-old[1]),Math.abs(lens[4]-old[4]));
-    if(same&&dt===0&&change===0&&wind.equals(u.flow.value)&&horizon.equals(u.horizonColor.value)&&
+    if(same&&dt===0&&change===0&&(!u.stormTiming||timing.equals(u.stormTiming.value)&&axis.equals(u.stormAxis.value))&&
+       wind.equals(u.flow.value)&&horizon.equals(u.horizonColor.value)&&
        camera.matrixWorld.equals(world)&&shift<1.e-12&&
        Math.abs(lens[0]-old[0])<1.e-12&&Math.abs(lens[5]-old[5])<1.e-12){
       stats.stationary++;return 'hold';
@@ -140,6 +143,8 @@ export function createSkyHistory(){
     world.copy(camera.matrixWorld);projection.copy(camera.projectionMatrix);
     horizon.copy(u.horizonColor.value);
     charge=u.charge?.value??0;
+    bow=u.bow?.value??0;
+    if(u.stormTiming){timing.copy(u.stormTiming.value);axis.copy(u.stormAxis.value)}
     time=u.clock.value;mode=u.mode.value;noise=u.cloudNoise.value;weather=u.weatherFieldMap.value;
     cover=u.cloud.value;mist=u.haze.value;night=u.night.value;evening=u.sunset.value;
     rain=u.rainfall.value;snow=u.snowfall.value;

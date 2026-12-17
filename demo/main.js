@@ -1,14 +1,16 @@
 import * as T from 'three';
 import {createGlass} from './weather-glass.js';
 import {makeMaterials} from './plant.js';
-import {createSquall,gust} from './squall.js';
-import {createWeather,createWeatherSky,createPrecipitation,createWeatherSound,presets} from '../src/index.js';
+import {gust} from './squall.js';
+import {createWeather,createWeatherSky,createPrecipitation,createWeatherSound,presets,
+  createSquall,createLightning,createStormFront} from '../src/index.js';
 import {moments,initialScene,viewLink} from './start.js';
 
 const $=id=>document.getElementById(id);
 let canvas=$('sky');
 const status=$('status');
-let glass,squall;
+let glass,squall,lightning;
+const mixSound={};
 const quiet=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const small=matchMedia('(max-width: 760px)').matches;
 const search=new URLSearchParams(location.search);
@@ -94,10 +96,13 @@ function createSimulation(settings=options){
   const scene=shot();
   const start=curated||Object.keys(edits).length?
     {...presets[preset],...(curated?scene.weather:null),...edits}:preset;
-  weather=createWeather({preset:start,seed:scene?.seed??2885,hour,north:scene?.north??60,
+  const front=settings.front===undefined?null:createStormFront({seed:scene.seed});
+  let seeking=!!settings.front;
+  weather=createWeather({preset:start,seed:scene?.seed??2885,hour,north:scene?.north??60,stormFront:front,
     day:scene?.day??236,transition:1.55,season:scene?.season??0,timeScale:6,flashes:!quiet,
+    rainbow:theme==='after'&&curated?1:0,
     onLightning:flash=>{
-      if(!active)return;
+      if(!active||seeking)return;
       right.setFromMatrixColumn(camera.matrixWorld,0);
       audio.lightning(flash,camera.position,right);
     }});
@@ -105,7 +110,36 @@ function createSimulation(settings=options){
     if(scene[key]!==undefined&&(key==='snowCover'||edits.rain===undefined))weather.state[key]=scene[key];
   }
   if(edits.snow!==undefined)weather.state.snowCover=edits.snow;
+  if(seeking)weather.update(settings.front);
+  seeking=false;
   controls(preset,edits);
+  frontControl();
+}
+
+function frontControl(){
+  const p=weather.state.passage,button=$('front');
+  indicator(button,!!p);
+  button.title=p?'Stop the storm front':'Play a 30-second storm front';
+  button.setAttribute('aria-label',button.title);
+  if(p){
+    $('remaining').textContent=Math.ceil(30-p.phase)+' s';
+    button.style.setProperty('--progress',p.progress.toFixed(3));
+  }
+}
+function showFront(s){
+  if(!s.passage){
+    if($('front').getAttribute('aria-pressed')==='true'){
+      frontControl();controls(preset);share();
+    }
+    return;
+  }
+  const left=Math.ceil(30-s.passage.phase)+' s';
+  if($('remaining').textContent!==left)$('remaining').textContent=left;
+  $('front').style.setProperty('--progress',s.passage.progress.toFixed(3));
+  if(!$('panel').hidden)for(const id of channels){
+    const value=id==='speed'?Math.round(s.speed*10)/10:Math.round(s[id]*100);
+    slider(id,value,fmt(id,value));
+  }
 }
 function particles(owner,forest,level){
   // The overlook eye is at 52 m and the local ridge never exceeds 47 m.
@@ -119,9 +153,9 @@ function particles(owner,forest,level){
   precipitation?.dispose();
   precipitation=next;
 }
-function selectMoment(season){
+function selectMoment(season,front){
   const {preset,hour}=moments[season];
-  createSimulation({season,preset,hour,curated:true});
+  createSimulation({season,preset,hour,curated:true,front});
   woodland?.reset();
   particles(woodland??valley,!!woodland,quality);
   sky.invalidateHistory();
@@ -136,7 +170,17 @@ function share(){
   const url=new URL(viewLink(location.href,view)),params=url.searchParams;
   if(theme)params.set('season',theme);else params.delete('season');
   if(curated)params.delete('preset');else params.set('preset',preset);
-  params.set('time',$('hour-value').value);
+  const passage=weather.state.passage;
+  if(passage){
+    // The URL stores the original clock and the position in the front.
+    // Reopening a paused strike must not advance the solar clock twice.
+    const minute=Math.round((weather.state.hour-passage.phase/600+24)*60)%1440;
+    params.set('time',pad(Math.floor(minute/60))+':'+pad(minute%60));
+    params.set('front',Math.min(29.999,passage.phase).toFixed(3));
+  }else{
+    params.delete('front');
+    params.set('time',$('hour-value').value);
+  }
   if(playing)params.delete('paused');
   else params.set('paused','');
   if(search.has('quality')||quality!==options.quality)params.set('quality',quality);
@@ -257,13 +301,24 @@ function reset(){
   return selectView(options.view,options.quality,true);
 }
 function bind(){
+  $('front').onclick=()=>{
+    if(weather.stormFront){
+      weather.setStormFront(null);
+      controls(preset);frontControl();sky.invalidateHistory();change();share();
+    }else{
+      speed(1);pause(false);
+      selectMoment(theme==='summer'?'summer':'autumn',0);
+    }
+  };
   connect('view',name=>{panel(false);selectView(name,$('quality').dataset.value)});
   connect('quality',level=>selectView($('view').dataset.value,level));
   connect('moments',selectMoment);
   connect('preset',name=>{
     const phaseChange=frozen!==(name==='snow');
     curated=false;
+    weather.state.rainbow=0;
     weather.set(name,{immediate:!playing});
+    frontControl();
     if(!playing){
       const {rain,snow}=presets[name];
       Object.assign(weather.state,{wetness:rain,leafWater:rain,snowCover:snow});
@@ -275,6 +330,10 @@ function bind(){
   });
   for(const id of channels)$(id).oninput=e=>{
     const value=+e.target.value;
+    if(weather.stormFront){
+      weather.setStormFront(null);
+      controls(preset);frontControl();sky.invalidateHistory();
+    }
     slider(id,value,fmt(id,value));
     if(!edited.size){choose('preset',null);choose('moments',null)}
     const key=id==='rain'&&frozen?'snow':id;
@@ -297,7 +356,7 @@ function bind(){
   for(const id of [...channels,'hour'])$(id).onchange=share;
   $('hour').oninput=e=>{weather.setHour(+e.target.value/60);sky.invalidateHistory();clock();change()};
   $('reset').onclick=reset;
-  $('open').onclick=()=>panel($('panel').hidden);
+  $('open').onclick=()=>{panel($('panel').hidden);change()};
   $('close').onclick=()=>{panel(false);$('open').focus()};
   $('play').onclick=()=>{pause(playing);share()};
   $('rate').onclick=()=>speed(rate===1?2:rate===2?4:rate===4?.5:1);
@@ -372,10 +431,12 @@ function draw(dt){
   // even when a slow frame at 4× spans several tenths of a second.
   const steps=Math.max(1,Math.ceil(dt/.1)),tick=dt/steps;
   const optics=woodland?.optics(view);
+  if(optics)optics.groundY=woodland.groundAt(camera.position.x,camera.position.z);
   let state;
   for(let i=0;i<steps;i++){
     state=weather.update(tick,camera.position);
-    gust(state,theme);squall.advect(state,tick);
+    if(!state.passage)gust(state,theme);
+    squall.advect(state,tick);
     if(i===steps-1)break;
     woodland?.subject.update(state,tick);
     precipitation.update(camera,state,tick,optics);
@@ -386,10 +447,23 @@ function draw(dt){
   else valley.update(state,camera,theme);
   precipitation.update(camera,state,tick,optics);
   squall.update(camera,state,theme,quality,optics);
-  audio?.update(state);
+  if(valley&&state.passage&&!quiet){
+    lightning??=createLightning({scene,seed:shot().seed,groundAt:valley.groundAt});
+    lightning.update(camera,state);
+  }else if(lightning){
+    lightning.dispose();lightning=undefined;
+  }
+  if(audio){
+    right.setFromMatrixColumn(camera.matrixWorld,0);
+    const p=state.passage;
+    mixSound.gust=p?.gust??0;
+    mixSound.windPan=p?p.weight*(state.windX*right.x+state.windZ*right.z)/
+      Math.max(.001,Math.hypot(state.windX,state.windZ)):0;
+    audio.update(Object.assign(mixSound,state));
+  }
   if(woodland)woodland.frame(camera,view);
   else valley.frame(camera,state,theme);
-  clock();
+  clock();showFront(state);
   dirty=false;
 }
 function animate(now){
@@ -406,6 +480,7 @@ function dispose(){
   disposed=true;revision++;
   renderer.setAnimationLoop(null);
   glass?.dispose();
+  lightning?.dispose();
   squall?.dispose();
   precipitation?.dispose();woodland?.dispose();valley?.dispose();sky?.dispose();
   audio?.dispose();context?.close();
@@ -452,7 +527,7 @@ async function start(){
   if(import.meta.env.DEV&&search.has('inspect')){
     window.inspector={renderer,scene,sky,camera,get valley(){return valley},get woodland(){return woodland},
       get view(){return view},get glass(){return glass},squall,get weather(){return weather},draw,pause,reset,dispose,
-      get precipitation(){return precipitation},get audio(){return audio}};
+      get precipitation(){return precipitation},get lightning(){return lightning},get audio(){return audio}};
   }
 }
 for(const button of document.querySelectorAll('button'))button.disabled=true;
