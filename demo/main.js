@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {createWeather,createWeatherSky,createPrecipitation,createWeatherSound,presets} from '../src/index.js';
+import {initialWeather} from './start.js';
 import {createValley} from './valley.js';
 
 const $=id=>document.getElementById(id);
@@ -8,11 +9,11 @@ const quiet=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const small=matchMedia('(max-width: 760px)').matches;
 const search=new URLSearchParams(location.search);
 const requestedQuality=search.get('quality');
-const options={hour:17+40/60,pitch:.19,
+const options={...initialWeather(search),pitch:.19,
   quality:['low','medium','high'].includes(requestedQuality)?requestedQuality:small?'medium':'high'};
 const homeYaw=()=>Math.max(0,1.39-innerWidth/Math.max(1,innerHeight))*.266;
 let home=homeYaw();
-let quality=options.quality,playing=!quiet,rate=1,dirty=true;
+let quality=options.quality,playing=!quiet&&!search.has('paused'),rate=1,dirty=true;
 let audio,context,active=false;
 let renderer,sky,precipitation,weather,valley;
 const scene=new T.Scene();
@@ -63,7 +64,7 @@ function controls(name){
   clock();
 }
 function createSimulation(){
-  weather=createWeather({preset:'fair',seed:2885,hour:options.hour,north:60,day:236,transition:1.55,
+  weather=createWeather({preset:options.preset,seed:2885,hour:options.hour,north:60,day:236,transition:1.55,
     season:0,timeScale:6,flashes:!quiet,
     onLightning:flash=>{
       if(!active)return;
@@ -112,7 +113,7 @@ function reset(){
   sky.invalidateHistory();
   detail(options.quality);
   camera.rotation.set(options.pitch,home,0,'YXZ');
-  speed(1);controls('fair');change();
+  speed(1);controls(options.preset);change();
 }
 function bind(){
   $('preset').onchange=e=>{
@@ -242,7 +243,7 @@ async function start(){
   createSimulation();
   sky=await createWeatherSky({scene,renderer,camera});
   valley=createValley(scene,sky,valleyMaterial);
-  detail(quality);pause(!playing);controls('fair');bind();
+  detail(quality);pause(!playing);controls(options.preset);bind();
   draw(0);
   status.hidden=true;
   canvas.dataset.ready='true';

@@ -20,6 +20,7 @@ function n(x,z,size){
 }
 export function ridge(x,z){
   const d=Math.hypot(x,z);
+  if(d===0)return 47;
   const along=-z;
   const bend=along*(.306+.076*cos(along*.0049));
   const cross=Math.abs(x+bend+36*sin(.011*along));

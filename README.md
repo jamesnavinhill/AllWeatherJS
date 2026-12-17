@@ -1,27 +1,64 @@
-# AllWeatherJS
+<h1 align="center">AllWeatherJS</h1>
+<p align="center">Procedural skies, rain, snow and stereo sound for <strong>Three.js</strong> · WebGPU &amp; WebGL 2</p>
 
-Procedural weather for Three.js. A wind shift moves the clouds, the light on the ground and the rain. When the rain stops, leaves dry before the soil. One simulation supplies the sky, material inputs, precipitation and stereo sound.
+<p align="center">
+  <a href="https://maxliebscher.github.io/AllWeatherJS/"><img src="docs/media/open-lab.svg" width="328" alt="Launch live demo"></a>
+</p>
 
-![The WebGPU demo looking across a reservoir at 17:40](https://raw.githubusercontent.com/maxliebscher/AllWeatherJS/main/demo/preview.jpg)
+<p align="center">
+  <a href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS.mp4"><picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="demo/preview.jpg">
+    <img src="docs/media/weather-front.webp" width="100%" alt="A flight over a forest lake. A shower crosses the valley, a cloud lights up and the sun returns just before dusk.">
+  </picture></a>
+</p>
 
-The image is a browser capture of the included demo. The landscape, cloud volume, atmospheric tables and sounds are generated locally. Your application can use the simulation alone, or add the parts it needs.
+<p align="center">
+  <a href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS.mp4"><strong>Watch with sound · 7 seconds</strong></a> ·
+  <a href="#weather-gallery">Weather gallery</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#api-guides">API guides</a> ·
+  <a href="docs/webgpu.md">WebGPU</a> ·
+  <a href="docs/research.md">Research notes</a> ·
+  <a href="LICENSE">MIT license</a>
+</p>
 
-## Try it
+Open the [thunderstorm](https://maxliebscher.github.io/AllWeatherJS/?preset=storm&time=18:04) and turn on sound. Watch a cloud light up, then listen for the thunder. Its delay depends on how far you are from the flash. Change the weather to **Fair weather** and follow the light back across the lake.
 
-Use Node.js 24 and npm for this checkout.
+AllWeatherJS gives your scene one weather simulation. The same wind moves the clouds, carries the rain and stirs the trees. The sky supplies cloud shadows and a reflection you can sample on water. Your materials can follow the water left on leaves, clothes and soil as each dries at its own rate.
 
-```sh
-git clone https://github.com/maxliebscher/AllWeatherJS.git
-cd AllWeatherJS
-npm ci
-npm run dev
-```
+## Weather gallery
 
-Open the local address printed by Vite. Drag the sky or use the arrow keys to look around. Press Space to pause and Home to reset the view. Choose a preset, adjust the wind, scrub through the day or compare the quality settings. Sound starts only after you enable it. The demo starts paused and disables lightning pulses when the browser requests reduced motion.
+Choose a picture to open that moment in the live demo. Drag to look around, scrub the clock to move the sun, or press **Space** to hold the weather still. **Home** restores the starting view, time and preset.
 
-The demo tries native WebGPU on a secure origin with an available adapter. It also supports WebGL 2 with floating-point colour buffers. Append `?renderer=webgl` to choose WebGL or `?quality=low` for smaller tracing targets.
+<p align="center">
+  <a href="https://maxliebscher.github.io/AllWeatherJS/?preset=clear&amp;time=18:03"><img src="docs/media/last-light.webp" width="49%" alt="Clear sky at 18:03, with the sun reflected between the wooded slopes"></a>
+  <a href="https://maxliebscher.github.io/AllWeatherJS/?preset=fair&amp;time=18:31"><img src="docs/media/after-sunset.webp" width="49%" alt="Pink cloud edges above the same ridges at 18:31"></a>
+</p>
 
-## Add it to a project
+**The last half-hour.** In [clear air](https://maxliebscher.github.io/AllWeatherJS/?preset=clear&time=18:03) the sunlight reaches the lake in a narrow strip. Move the clock past the moment the sun slips behind the ridge. The [cloud tops](https://maxliebscher.github.io/AllWeatherJS/?preset=fair&time=18:31) keep their colour long after the water has gone dark.
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/AllWeatherJS/?preset=cloudy&amp;time=11:04"><img src="docs/media/cloud-bank.webp" width="49%" alt="A low bank of cloud above the green valley at 11:04"></a>
+  <a href="https://maxliebscher.github.io/AllWeatherJS/?preset=cloudy&amp;time=17:19"><img src="docs/media/evening-clouds.webp" width="49%" alt="The same cloud cover lit from the west at 17:19"></a>
+</p>
+
+**One cloud bank, two sun angles.** Compare [late morning](https://maxliebscher.github.io/AllWeatherJS/?preset=cloudy&time=11:04) and [evening](https://maxliebscher.github.io/AllWeatherJS/?preset=cloudy&time=17:19) with the same seed. Turn up the wind and watch the shadow move downhill. The [shadow guide](docs/sky.md#lighting-geometry) shows how to put that light on your own terrain.
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/AllWeatherJS/?preset=rain&amp;time=16:37"><img src="docs/media/rain.webp" width="49%" alt="Windblown rain over the dark forest"></a>
+  <a href="https://maxliebscher.github.io/AllWeatherJS/?preset=snow&amp;time=17:40"><img src="docs/media/snow.webp" width="49%" alt="Snow falling over the lake and collecting on the trees"></a>
+</p>
+
+**Rain and snow.** Start with [drizzle](https://maxliebscher.github.io/AllWeatherJS/?preset=drizzle&time=10:24), then switch to [heavy rain](https://maxliebscher.github.io/AllWeatherJS/?preset=rain&time=16:37). In [snowfall](https://maxliebscher.github.io/AllWeatherJS/?preset=snow&time=15:12) the same control changes the density of the flakes. Supply ground and roof heights to catch drops on a path or keep them out of a doorway. See [local precipitation](docs/precipitation.md).
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/AllWeatherJS/?preset=fog&amp;time=07:54"><img src="docs/media/morning-fog.webp" width="49%" alt="Near treetops emerging from valley fog in the morning"></a>
+  <a href="https://maxliebscher.github.io/AllWeatherJS/?preset=clear&amp;time=20:15"><img src="docs/media/stars.webp" width="49%" alt="Stars over a dark silhouette of the forest at night"></a>
+</p>
+
+**Distance and darkness.** In the [morning fog](https://maxliebscher.github.io/AllWeatherJS/?preset=fog&time=07:54) bring the fog slider down slowly. The trees come into view one ridge at a time. Open the [night sky](https://maxliebscher.github.io/AllWeatherJS/?preset=clear&time=20:15) and look up.
+
+## Quick start
 
 Install the source from GitHub with a compatible Three.js version. For reproducible builds, pin the Git dependency to a commit and commit your lockfile.
 
@@ -68,7 +105,7 @@ The camera uses metres and a positive Y axis pointing up. In an existing scene, 
 
 During teardown, stop the animation loop, dispose the precipitation and sky controllers and release any audio bus. Dispose the renderer when its owner is finished with it.
 
-## Pick the modules
+## API guides
 
 | Guide | What it provides |
 | --- | --- |
@@ -81,11 +118,25 @@ During teardown, stop the animation loop, dispose the precipitation and sky cont
 
 `allweatherjs/weather` has no Three.js import. The `allweatherjs/sound` and `allweatherjs/precipitation` entry points can accept data from an existing simulation. The `allweatherjs/shadow-gpu` entry point is for native node materials.
 
-## Scope
+Use the [native WebGPU example](docs/webgpu.md#render-the-sky) for a node-material scene. The live demo tries WebGPU first on a secure origin, with WebGL 2 and floating-point colour buffers as a fallback. You can also try [WebGL 2](https://maxliebscher.github.io/AllWeatherJS/?renderer=webgl) or a [smaller cloud target](https://maxliebscher.github.io/AllWeatherJS/?quality=low).
 
-AllWeatherJS targets outdoor scenes near ground level. The sky uses a local cloud shell, precomputed clear-air single scattering and a real-time approximation for light inside clouds. It tracks one perspective camera per sky. The host supplies ground and roof heights for precipitation, scene lighting, surface shading and any local reflections. The package does not simulate fluid dynamics, global illumination or astronomical ephemerides.
+The sky targets outdoor views near ground level and tracks one perspective camera at a time. It combines precomputed single scattering in clear air with an approximation of light inside clouds. Your application handles local geometry, surface shading and reflections of nearby objects. The [research notes](docs/research.md) explain the assumptions and limits.
 
-## Check a checkout
+## Run the demo locally
+
+Use Node.js 24 and npm.
+
+```sh
+git clone https://github.com/maxliebscher/AllWeatherJS.git
+cd AllWeatherJS
+npm ci
+npm run dev
+```
+
+Open the address printed by Vite. Add `?preset=rain&time=16:37&paused` for a repeatable starting point. The demo starts paused and suppresses lightning pulses if your browser requests reduced motion. Sound starts after you enable it.
+
+<details>
+<summary><strong>Build and test</strong></summary>
 
 ```sh
 npm test
@@ -98,4 +149,12 @@ npm run test:webgpu -- --software
 
 The first browser check exercises the demo under WebGL. The second runs the production build on WebGPU. The final suite compares both renderer paths, including camera changes, shadows and precipitation. Add `--reversed-depth` to the last command to check reversed depth. Software-rendered comparisons test correctness. Measure performance on the devices and in the scenes you intend to support.
 
-[MIT license](LICENSE)
+`npm run build:pages` prepares the static demo, film and licence notices in `dist/`. The package ships the runtime and guides. The gallery and film stay out of the npm tarball.
+
+</details>
+
+## Credits
+
+The valley, trees, weather field and stereo ambience are generated locally. The [short film](https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS.mp4) is a time-lapse captured from the WebGPU renderer. It pairs the simulation’s wind, rain and thunder with an original musical cue. The live demo plays the weather on its own.
+
+[AllWeatherJS](LICENSE) and [Three.js](https://github.com/mrdoob/three.js/blob/dev/LICENSE) use the MIT license.

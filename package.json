@@ -18,13 +18,14 @@
   },
   "files": [
     "src",
-    "docs",
+    "docs/*.md",
     "LICENSE",
     "README.md"
   ],
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build --base ./",
+    "build:pages": "npm run build && node tools/pages.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "test": "node --test test/*.test.mjs",
     "test:browser": "node tools/browser.mjs",
