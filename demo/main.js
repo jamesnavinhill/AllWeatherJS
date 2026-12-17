@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {createGlass} from './weather-glass.js';
+import {createMeter,touchGlass} from './instruments.js';
 import {makeMaterials} from './plant.js';
 import {gust} from './squall.js';
 import {createWeather,createWeatherSky,createPrecipitation,createWeatherSound,presets,
@@ -13,19 +14,23 @@ let glass,squall,lightning;
 const mixSound={};
 const quiet=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const small=matchMedia('(max-width: 760px)').matches;
+const touch=matchMedia('(pointer: coarse), (hover: none)').matches;
+const compact=touch&&Math.min(innerWidth,innerHeight)<760;
+const meter=createMeter($('scope'));
 const search=new URLSearchParams(location.search);
 const original=location.href;
 const requestedQuality=search.get('quality');
 const options={...initialScene(search),
-  quality:['low','medium','high'].includes(requestedQuality)?requestedQuality:small?'medium':'high'};
-let theme=options.season,curated=options.curated;
+  quality:['low','medium','high'].includes(requestedQuality)?requestedQuality:small||compact?'medium':'high'};
+let weather,theme=options.season,curated=options.curated;
 const shot=()=>moments[theme];
-const homeYaw=()=> (shot()?.yaw??0)+Math.max(0,1.39-innerWidth/Math.max(1,innerHeight))*(shot()?.adjust??.266);
+const homeYaw=()=> (shot()?.yaw??0)+Math.max(0,1.39-innerWidth/Math.max(1,innerHeight))*
+  (weather?.stormFront ? .174 : shot()?.adjust??.266);
 const homePitch=()=>shot()?.pitch??.19;
 let home=homeYaw();
 let quality=options.quality,playing=!quiet&&!search.has('paused'),rate=1,dirty=true;
 let audio,context,active=false;
-let renderer,sky,precipitation,weather,valley,woodland,view;
+let renderer,sky,precipitation,valley,woodland,view;
 let revision=0,disposed=false;
 const scene=new T.Scene();
 const camera=new T.PerspectiveCamera(52,1,.08,40000);
@@ -35,7 +40,7 @@ camera.rotation.order='YXZ';
 camera.rotation.set(homePitch(),home,0,'YXZ');
 const pad=n=>String(n).padStart(2,'0');
 function indicator(element,value){
-  element.setAttribute('aria-pressed',String(value));
+  if(element.getAttribute('aria-pressed')!==String(value))element.setAttribute('aria-pressed',String(value));
 }
 function choose(id,value){
   const element=$(id);
@@ -61,12 +66,15 @@ function slider(id,value,text){
   if(+el.value!==value)el.value=value;
   if(el.getAttribute('aria-valuetext')===text)return;
   (id==='hour'?el.parentNode:el).style.setProperty('--level',100*value/el.max+'%');
+  if(id==='hour')$('play').style.setProperty('--day',100*value/1440+'%');
   el.setAttribute('aria-valuetext',text);
   const out=$(id+'-value');
   if(out.value!==text)out.value=text;
 }
 function clock(){
   const s=weather.state;
+  const wind=s.speed.toFixed(1);
+  if($('wind-now').textContent!==wind)$('wind-now').textContent=wind;
   const minute=Math.floor(s.hour*60+.00001)%1440;
   slider('hour',minute,pad(Math.floor(minute/60))+':'+pad(minute%60));
   $('light').classList.toggle('night',s.sun.y<-.02);
@@ -91,6 +99,7 @@ function controls(name,patch={}){
   clock();
 }
 function createSimulation(settings=options){
+  lightning?.dispose();lightning=undefined;
   const {season,preset,hour,edits={}}=settings;
   theme=season;curated=settings.curated;
   const scene=shot();
@@ -103,6 +112,9 @@ function createSimulation(settings=options){
     rainbow:theme==='after'&&curated?1:0,
     onLightning:flash=>{
       if(!active||seeking)return;
+      // Approximate the first crack at ear height over the terrain contact.
+      // More distant segments make up the rolling tail.
+      flash.y=Math.min(flash.y,Math.max(camera.position.y,valley?.groundAt(flash.x,flash.z)??0));
       right.setFromMatrixColumn(camera.matrixWorld,0);
       audio.lightning(flash,camera.position,right);
     }});
@@ -191,11 +203,15 @@ function share(){
   for(const id of edited)params.set(id,$(id==='snow'?'rain':id).value);
   history.replaceState(null,'',url);
 }
+let currentWidth,currentHeight;
 function size(place=false){
   glass?.refresh();
-  const ratio=Math.min(devicePixelRatio,quality==='high'?1.5:quality==='medium'?1.25:1);
-  renderer.setPixelRatio(ratio);
-  renderer.setSize(Math.max(1,innerWidth),Math.max(1,innerHeight),false);
+  const width=Math.max(1,innerWidth),height=Math.max(1,innerHeight);
+  const ratio=Math.min(devicePixelRatio,quality==='high'?1.5:quality==='medium'&&!compact?1.25:1);
+  if(currentWidth!==width||currentHeight!==height||renderer.getPixelRatio()!==ratio){
+    renderer.setDrawingBufferSize(width,height,ratio);
+    currentWidth=width;currentHeight=height;
+  }
   const yaw=homeYaw();
   camera.aspect=Math.max(1,innerWidth)/Math.max(1,innerHeight);
   if(woodland){
@@ -243,7 +259,7 @@ async function selectView(next,level,restore=false){
     if(restore)createSimulation();
     if(replace||restore||level!==quality)particles(candidate??woodland??valley,forest,level);
     if(replace){
-      glass?.attach(candidate.surface);
+      glass?.attach?.(candidate.surface);
       valley?.dispose();
       woodland?.dispose();
       valley=forest?undefined:candidate;
@@ -366,7 +382,7 @@ function bind(){
       if(!context)context=new AudioContext();
       await context.resume();
       if(!audio){
-        const voice=createWeatherSound(context,{seed:7,volume:.72});
+        const voice=createWeatherSound(context,{seed:7,volume:.72,destination:meter.output(context)});
         try{await voice.play(weather.state);audio=voice}
         catch(error){voice.dispose();throw error}
       }
@@ -417,6 +433,7 @@ function bind(){
     if(e.key==='Home')reset();
   });
   window.addEventListener('resize',()=>size());
+  window.visualViewport?.addEventListener('resize',()=>{glass?.refresh();change()});
   canvas.addEventListener('webglcontextrestored',()=>{woodland?.sun.invalidate();change()});
   document.addEventListener('visibilitychange',()=>{
     if(active)audio.mute(document.hidden||!playing);
@@ -442,13 +459,14 @@ function draw(dt){
     precipitation.update(camera,state,tick,optics);
   }
   glass?.update(state,camera,dt,playing);
+  meter.update(state,active&&playing);
   sky.update(state,quality);
   if(woodland)woodland.update(state,tick,theme);
   else valley.update(state,camera,theme);
   precipitation.update(camera,state,tick,optics);
   squall.update(camera,state,theme,quality,optics);
-  if(valley&&state.passage&&!quiet){
-    lightning??=createLightning({scene,seed:shot().seed,groundAt:valley.groundAt});
+  if(valley&&!quiet&&(state.passage||state.strike||lightning&&state.storm>.15)){
+    lightning??=createLightning({scene,seed:shot()?.channel??shot()?.seed??2885,groundAt:valley.groundAt});
     lightning.update(camera,state);
   }else if(lightning){
     lightning.dispose();lightning=undefined;
@@ -470,7 +488,7 @@ function animate(now){
   if(document.hidden||disposed||(!dirty&&!playing)){previous=deadline=undefined;return}
   if(previous!==undefined&&now<deadline-.5)return;
   const dt=previous===undefined?0:Math.min(.1,(now-previous)*.001);
-  const interval=1000/60;
+  const interval=1000/(compact&&quality!=='high'?30:60);
   deadline=previous===undefined||now-deadline>interval?now+interval:deadline+interval;
   previous=now;
   draw(playing?dt*rate:0);
@@ -480,6 +498,7 @@ function dispose(){
   disposed=true;revision++;
   renderer.setAnimationLoop(null);
   glass?.dispose();
+  meter.dispose();
   lightning?.dispose();
   squall?.dispose();
   precipitation?.dispose();woodland?.dispose();valley?.dispose();sky?.dispose();
@@ -495,7 +514,7 @@ async function start(){
       let candidate;
       try{
         const {WebGPURenderer}=await import('three/webgpu');
-        candidate=new WebGPURenderer({canvas:canvas.cloneNode(),antialias:true});
+        candidate=new WebGPURenderer({canvas:canvas.cloneNode(),antialias:!compact});
         await candidate.init();
         if(candidate.backend.isWebGPUBackend){
           canvas.replaceWith(candidate.domElement);
@@ -508,7 +527,7 @@ async function start(){
   }
   if(!renderer){
     const {WebGLRenderer}=await import('./webgl.js');
-    renderer=new WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
+    renderer=new WebGLRenderer({canvas,antialias:!compact,powerPreference:'high-performance'});
   }
   canvas.dataset.renderer=renderer.isWebGPURenderer?'webgpu':'webgl';
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -516,7 +535,7 @@ async function start(){
   createSimulation();
   sky=await createWeatherSky({scene,renderer,camera});
   squall=await createSquall(renderer);
-  if(search.get('glass')!=='off')glass=await createGlass(renderer,document.querySelectorAll('.pane'),change);
+  if(search.get('glass')!=='off')glass=touch?touchGlass():await createGlass(renderer,document.querySelectorAll('.pane'),change);
   await selectView(options.view,quality);
   pause(!playing);bind();
   for(const button of document.querySelectorAll('button'))button.disabled=false;

@@ -9,5 +9,6 @@ await Promise.all([
   writeFile(file('dist/LICENSE.txt'),Buffer.concat(notices)),
   copyFile(file('docs/media/AllWeatherJS.mp4'),file('dist/AllWeatherJS.mp4')),
   copyFile(file('docs/media/AllWeatherJS-Launch.mp4'),file('dist/AllWeatherJS-Launch.mp4')),
+  copyFile(file('docs/media/AllWeatherJS-Lightning.mp4'),file('dist/AllWeatherJS-Lightning.mp4')),
   copyFile(file('docs/media/launch.jpg'),file('dist/launch.jpg'))
 ]);

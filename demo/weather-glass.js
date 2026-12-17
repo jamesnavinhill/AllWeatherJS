@@ -28,11 +28,13 @@ export async function createGlass(renderer,panes,change){
   let surface,mesh,measure=true,ice,wet=0,age=10,elapsed=0,down,rain,snow;
   function refresh(){measure=true;change()}
   function layout(){
-    const w=innerWidth||1,h=innerHeight||1,dpr=renderer.getPixelRatio();
+    const canvas=renderer.domElement.getBoundingClientRect();
+    const w=canvas.width||1,h=canvas.height||1,dpr=renderer.getPixelRatio();
     screenSize.set(w,h,dpr,native?1:0);
     let count=0;
     for(const [i,el] of nodes.entries()){
-      const {x,y,width,height}=el.getBoundingClientRect();
+      const rect=el.getBoundingClientRect();
+      const x=rect.left-canvas.left,y=rect.top-canvas.top,{width,height}=rect;
       if(width<1||height<1)continue;
       const r=Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius),width*.5,height*.5);
       const dock=el.classList.contains('deck');
@@ -121,6 +123,7 @@ export async function createGlass(renderer,panes,change){
     }
   }
   const ro=new ResizeObserver(refresh);
+  ro.observe(renderer.domElement);
   const mo=new MutationObserver(refresh);
   for(const el of nodes){
     ro.observe(el);

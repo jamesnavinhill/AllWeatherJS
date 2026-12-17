@@ -16,6 +16,7 @@ function skyInputs(){
   return {
     cloud:scalar(),clock:scalar(),sunset:scalar(),night:scalar(),haze:scalar(),
     charge:scalar(),bow:scalar(),airTravel:scalar(),groundWind:{value:new Vector2()},
+    discharge:{value:new Vector4(0,0,0,0)},
     stormAxis:{value:new Vector4(0,0,0,0)},stormTiming:{value:new Vector4(0,0,0,0)},
     horizonColor:colour(),airSun:colour(),
     solarDir:vector(),sunDir:vector(),flow:vector(),flashPoint:vector()
@@ -47,7 +48,10 @@ function transfer(u,s){
   writeStormUniforms(s.passage,u.stormAxis.value,u.stormTiming.value);
   u.charge.value=s.charge;
   u.bow.value=(s.rainbow??0)*(s.sunlight??0);
-  u.flashPoint.value.copy(s.flash);
+  const hit=s.strike;
+  const source=hit?.source??s.flash;
+  u.flashPoint.value.set(hit?.cloudX??source.x,source.y,hit?.cloudZ??source.z);
+  u.discharge.value.set(hit?.returnStroke??0,hit?.impact??0,hit?.afterglow??0,hit?.age??0);
 }
 
 export async function createWeatherSky({scene,renderer,camera,quality='medium',fields}={}){

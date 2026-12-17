@@ -223,10 +223,10 @@ void main(){
     ice+=vec3(.89,.37,.22)*(.023+.24*sideLight)*(1.-night);
   }
   colour=mix(colour,ice,deposit);
-  vec3 towards=normalize(stroke-site);
+  vec3 towards=normalize(stroke-site+vec3(0.,185.,0.));
   float veinLight=.48+.71*abs(dot(face,towards));
   float glint=pow(max(0.,dot(reflect(-view,face),towards)),18.);
-  colour+=vec3(.55,.74,1.)*glow*(base*veinLight+.054*upness+wet*glint*.34);
+  colour+=vec3(.48,.7,1.)*glow*(base*veinLight*.94+.056*upness+wet*glint*.74);
   gl_FragColor=vec4(colour,1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

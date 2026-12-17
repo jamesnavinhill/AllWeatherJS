@@ -106,7 +106,7 @@ export function seasonLight(renderer,factory){
   function render(world,camera,s,theme){
     renderer.getDrawingBufferSize(size);
     target.setSize(size.x,size.y);texel.set(1/size.x,1/size.y);
-    calendar.set(theme?s.season:-1,s.sunset,s.rain,s.night);
+    calendar.set(theme?s.season:-1,s.sunset,Math.max(s.rain,s.charge*.73),s.night);
     shimmer.set(s.time%4096,theme==='summer'?s.sunlight*(1-s.rain):0,
       theme==='blue'?s.night:0,theme==='after'?s.sunlight:0);
     sunlight.copy(s.sun);

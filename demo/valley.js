@@ -49,6 +49,8 @@ uniform vec4 layers;
   uniform mat3 toView;
   ${skyReflection}
 #else
+  uniform mat3 toView;
+  ${skyReflection}
   uniform sampler2D stands;
   vec2 canopyAt(vec2 xz){
     return textureLod(stands,vec2(.5)+.67*xz/(310.+abs(xz)),0.).rg;
@@ -64,7 +66,8 @@ ${airShafts}
 #ifdef WATER
 #else
   uniform float passing;
-  uniform vec3 stroke;
+  uniform vec3 stroke,channelAxis;
+  uniform vec4 discharge;
   ${soakedAir}
 #endif
 float hash(vec2 p){
@@ -170,13 +173,43 @@ void main(){
       col*=1.-passing*veil.x*.34;
       col=mix(col,rainDistanceColour(horizon,veil.x,veil.y),passing*.65*veil.y);
     }
-    vec3 channel=stroke-site;
-    float strikeLight=(.15+.81*max(0.,dot(N,normalize(channel))))/(1.+.000002*dot(channel,channel));
-    col+=vec3(.45,.69,1.)*glow*(.026+strikeLight*(.245+albedo));
+    if(glow>.0001){
+      vec3 foot=stroke-site;
+      float along=clamp(-dot(foot,channelAxis)/max(1.,dot(channelAxis,channelAxis)),.064,1.);
+      vec3 path=foot+channelAxis*along;
+      float incidence=max(0.,dot(N,normalize(path)));
+      float near=1./(1.+.000112*dot(path,path));
+      float pool=1./(1.+.00321*dot(foot,foot));
+      float skyFill=(.26+.73*max(0.,N.y))*glow;
+      float backlit=pow(max(0.,dot(normalize(path),ray)),4.);
+      float energy=(.12+incidence+.29*backlit)*(9.8*discharge.x+1.6*discharge.z)*near;
+      vec3 strike=vec3(.39,.584,1.)*(skyFill*.78+energy*2.85);
+      col+=(albedo+.005)*strike;
+      col+=vec3(.787,.858,1.)*pool*discharge.y*(.54+9.3*incidence);
+    }
   #endif
   float tr=weatherTransmission(layers,d,cameraPosition.y,site.y);
   vec3 cool=mix(vec3(.061,.13,.255),vec3(.017,.028,.049),night);
   col=weatherAir(col,horizon,cool,ll,tr,forward,power,mist);
+  #ifdef WATER
+  #else
+    if(glow>.001){
+      vec3 toFoot=stroke-cameraPosition;
+      float t=clamp(dot(toFoot,ray),0.,d);
+      vec3 rel=ray*t-toFoot;
+      float localMist=exp(-dot(rel,rel)*.000039);
+      float reach=smoothstep(.0,.87,t/max(1.,length(toFoot)));
+      vec2 offset=rel.xz-channelAxis.xz*clamp(rel.y/discharge.w,0.,1.);
+      float shaft=exp(-dot(offset,offset)*.00009)*smoothstep(-2.,110.,rel.y);
+      col+=vec3(.318,.439,1.)*reach*(.29*discharge.y*localMist+.268*glow*shaft);
+    }
+    // Through a rain curtain the most distant ridge approaches the same
+    // scattered sky radiance as the ray just above it.
+    if(passing>.001&&d>1230.){
+      float aerial=passing*smoothstep(1230.,2740.,d)*(.36+.62*(1.-tr));
+      col=mix(col,weatherReflection(toView*ray),aerial);
+    }
+  #endif
   col+=sunWindow(cameraPosition,ray,d,forward)*.338;
   gl_FragColor=vec4(col,1.);
   #include <tonemapping_fragment>
@@ -190,6 +223,7 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant){
   const far=firs(true),near=firs(),stands=treeCover(near,far);
   const u={...sky.reflection,toView:uniform(new T.Matrix3()),layers:uniform(new T.Vector4()),firAtlas:uniform(firAtlas),stands:uniform(stands),...sky.shadowUniforms,time:uniform(0),wind:uniform(new T.Vector2()),
     stroke:uniform(new T.Vector3()),stormAxis:uniform(new T.Vector4()),stormTiming:uniform(new T.Vector4()),passing:uniform(0),
+    discharge:uniform(new T.Vector4(0,0,0,1)),channelAxis:uniform(new T.Vector3()),
     wet:uniform(0),night:uniform(0),mist:uniform(0),flurry:uniform(0),snow:uniform(0),glow:uniform(0),
     sun:uniform(new T.Vector3()),power:uniform(0),foliage:uniform(-1),
     beam:uniform(new T.Color()),horizon:uniform(new T.Color())};
@@ -215,7 +249,12 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant){
       airProfile(s,0,u.layers.value);
       u.layers.value.y*=2.16;
       u.layers.value.w+=.0064*s.snow**3+(.0054-.0051*(s.passage?.weight??0))*s.rain**3;
-      u.stroke.value.copy(s.flash);
+      const hit=s.strike,source=hit?.source??s.flash;
+      u.stroke.value.copy(source);
+      if(hit)u.stroke.value.y=Math.max(lake,ridge(source.x,source.z));
+      u.channelAxis.value.set(hit?.cloudX??source.x,source.y,hit?.cloudZ??source.z).sub(u.stroke.value);
+      u.discharge.value.set(hit?.returnStroke??0,hit?.impact??0,hit?.afterglow??0,
+        Math.max(40,source.y-u.stroke.value.y));
       u.time.value=s.time;u.wind.value.set(s.windX,s.windZ);
       writeStormUniforms(s.passage,u.stormAxis.value,u.stormTiming.value);
       u.passing.value=s.passage?.weight??0;

@@ -141,6 +141,11 @@ void main(){
   colour+=radiance*(.4+sun+flash)*star*(.32+.54*bead.z);
   colour+=vec3(.53,.69,1.)*flash*(.12+line);
   colour+=radiance*(crest*wave.y*(.046+.22*s)+bead.z*.034);
+  if(bevel.w==1.){
+    float groove=exp(-pow(abs(depth-3.)*1.13,2.));
+    float lip=exp(-pow(abs(depth-4.1)*1.48,2.));
+    colour=colour*(1.-.49*groove)+radiance*lip*(.032-.019*k);
+  }
   colour=mix(colour,vec3(.52,.77,1.)*(.058+ice.y*(.57+.26*sun)),ice.x*(.47+.43*shell));
   gl_FragColor=vec4(colour*(1.-dent*.16),edge);
   #include <tonemapping_fragment>

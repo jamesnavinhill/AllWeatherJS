@@ -11,14 +11,14 @@
   --right: max(var(--pad), env(safe-area-inset-right));
   --key: 2.55rem;
   --deck: 7.72rem;
-  --length: min(68.4rem, calc(100vw - var(--left) - var(--right)));
+  --length: min(72rem, calc(100vw - var(--left) - var(--right)));
   --gap: .36rem;
   --warm: #ffdf9c;
   --shadow: 0 2px 3px #01061348, 0 6px 20px #050d1538;
   --stroke: inset 0 1px 1px #fff7, inset 0 0 0 1px #dce5ef29, inset 0 -1px 2px #c5f8ff35;
 }
 * { box-sizing: border-box }
-body { margin: 0; overflow: hidden; background: #132339; user-select: none }
+body { margin: 0; overflow: hidden; overscroll-behavior: none; background: #132339; user-select: none }
 button, input, a {
   font: inherit; color: inherit; border: 0; padding: 0; margin: 0; background: none;
   text-shadow: inherit; text-decoration: none; cursor: pointer; touch-action: manipulation;
@@ -66,9 +66,11 @@ h1 { font-size: 1.32rem; letter-spacing: -.042em }
 h1 a { gap: .38em; border-radius: 8px }
 h1 svg { width: 1.56em; height: 1.56em }
 h1 b { color: #ffe3a7; font-weight: 480; margin-left: .038em }
-#trailer { font-size: .94rem; font-weight: 590; gap: .21em; min-height: 2.3rem; padding-right: .38em }
+#trailer, #lightning-film { font-size: .94rem; font-weight: 590; gap: .21em; min-height: 2.3rem; padding-right: .38em }
 #trailer::before { content: ""; height: 1.03em; margin: 0 .58em 0 1.05em; border-left: 1px solid #fff9 }
-#trailer svg { width: .92em; height: .92em; filter: drop-shadow(0 1px 3px #010613dd) }
+#trailer svg, #lightning-film svg { width: .92em; height: .92em; filter: drop-shadow(0 1px 3px #010613dd) }
+#lightning-film { margin-left: .72em }
+@media (max-width: 594px) { #lightning-film { display: none } }
 #front {
   margin-left: .72rem; width: 8.04rem; height: 2.48rem; gap: .34rem;
   font-size: .94rem; font-weight: 580; overflow: hidden;
@@ -94,6 +96,8 @@ h1 b { color: #ffe3a7; font-weight: 480; margin-left: .038em }
   padding: .93rem 1.03rem .93rem 1.13rem; border-radius: 5rem 2rem 2rem 5rem;
 }
 .refracted .deck { box-shadow: none }
+.readout { display: flex; align-items: center; flex: none }
+#scope, .wind-display { display: none }
 nav { grid-area: tools; gap: .15rem; justify-content: space-evenly; height: 100%; padding-left: .45rem; border-left: 1px solid #fff3 }
 .orb { width: var(--key); height: var(--key); border-radius: 50%; flex: none }
 .orb svg { width: 50%; height: 50% }
@@ -217,7 +221,7 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
   .moment { font-size: .93rem; gap: .28em }
   #view { font-size: .91rem }
 }
-@media (max-width: 933px) {
+@media (max-width: 972px) {
   #moments { grid-template-columns: repeat(6,minmax(0,1fr)) }
   .moment small { display: block !important; font-size: 1em }
   .moment span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
@@ -315,5 +319,126 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
 }
 @media (max-width: 429px) and (max-height: 480px) {
   #panel { display: block; width: min(94vw,328px) }
+}
+/* The surrounding dial and the two rows share a single continuous shell.
+   The centre of the wheel is half the height of the case from its left edge. */
+@media (min-width: 804px) and (min-height: 481px) {
+  :root { --deck: 8.86rem; --gap: .45rem }
+  .deck {
+    grid-template-columns: 6.2rem 17.8rem minmax(0,1fr) 8.72rem;
+    column-gap: 1.28rem; row-gap: .54rem;
+    padding: 1.43rem 1.15rem 1.43rem 1.655rem;
+  }
+  .moment { font-size: .957rem; gap: .44rem; border-radius: .99rem; font-weight: 560 }
+  .season-icon { width: 1.48em; height: 1.48em }
+  .refracted .moment {
+    box-shadow: 0 1px 1px #e8faff35, 0 -1px 2px #000b, 0 2px 6px #0004;
+  }
+  .moment[aria-pressed=true], .refracted .moment[aria-pressed=true] {
+    color: #fff3d4; text-shadow: 0 1px 2px #2c1203, 0 0 .45rem #ffbf557a;
+    box-shadow: 0 0 0 1px #301502cd, 0 0 0 2px #ffd58466, 0 0 .74rem #eb911d35;
+  }
+  #play, .refracted #play {
+    isolation: isolate; width: 5.55rem;
+    background:
+      radial-gradient(ellipse at 34% 10%,#ffffffaa,transparent 30%),
+      radial-gradient(ellipse at 50% 103%,#d1fcff,#39d1ff99 20%,transparent 55%),
+      linear-gradient(170deg,#47b2eb88,#0e3857a8 50%,#115380b8);
+    box-shadow: inset 0 1px 2px #e3faff, inset 0 -2px 3px #8cd8ffcc,
+      inset 0 0 .48rem #61cfff9c, 0 0 0 .14rem #030e1c, 0 0 0 .23rem #87ccef91,
+      0 2px 1px .29rem #0a1626, 0 4px .7rem #001120;
+  }
+  #play::before, #play::after {
+    content: ""; pointer-events: none; position: absolute; border-radius: inherit;
+  }
+  #play::before {
+    inset: -.9rem;
+    background: conic-gradient(from 180deg, #2878c6, #70e7ff calc(var(--day) * .63), #d6fcff var(--day),
+      #ffc163 var(--day) calc(var(--day) + 1.15%), #101e34 calc(var(--day) + 1.15%));
+    mask: radial-gradient(closest-side,transparent 92%,#000 93% 96%,transparent 97%);
+  }
+  #play::after {
+    inset: -1.11rem;
+    background: repeating-conic-gradient(from -1deg,#def0ff73 0 1.55deg,transparent 1.55deg 5deg),
+      repeating-conic-gradient(from -1deg,#e1f8ffae 0 2deg,transparent 2deg 15deg);
+    mask: radial-gradient(closest-side,transparent 92%,#000 93% 97%,transparent 98%);
+  }
+  #play svg { width: 36%; height: 36%; filter: drop-shadow(0 2px 1px #042444) drop-shadow(0 0 6px #91e6ff73) }
+  nav {
+    gap: .25rem; padding: 0; border: 0; justify-content: space-between;
+  }
+  nav .orb, #rate, #reset {
+    width: 2.62rem; height: 2.62rem;
+    background: linear-gradient(168deg,#748ba460,#33516c29 48%,#07111d47 51%,#5982ab27);
+    box-shadow: 0 -1px 2px #010817d9, 0 1px 1px #c6e7ff5e, inset 0 1px 1px #dcefff6b, inset 0 -2px 3px #061423c9;
+  }
+  nav .orb svg { width: 48%; height: 48% }
+  #view {
+    height: 2.71rem; gap: .12rem;
+    background: #020c19ba; box-shadow: inset 0 1px 4px #010307e5, 0 1px 1px #9dc9ed75, 0 -1px 1px #0007;
+  }
+  #view button { font-size: .94rem }
+  #view button[aria-pressed=true] {
+    background: linear-gradient(171deg,#41708b,#1a3b54 59%,#22628a);
+    color: #e7fbff; box-shadow: inset 0 1px 1px #beeaffba, inset 0 -1px 2px #5fe0ff63;
+  }
+  #clock { gap: .62rem }
+  .timeline { margin-inline: .62rem }
+  #hour { --rail: .39rem }
+  .timeline::before {
+    content: ""; position: absolute; inset: .11rem 0 auto; height: .3rem; pointer-events: none;
+    background: repeating-linear-gradient(90deg, #bce0ff88 0 1px, transparent 1px 4.1667%);
+    mask: linear-gradient(180deg, #0008, #000);
+  }
+  .readout {
+    height: 2.64rem; padding-inline: .52rem .64rem; gap: .66rem; border-radius: .6rem;
+    color: #a9eeff;
+    background: repeating-linear-gradient(0deg,#060e1980 0 1px,transparent 1px 3px),
+      linear-gradient(168deg,#071827,#03101b 54%,#102d40);
+    box-shadow: inset 0 2px 3px #020508, 0 -1px 1px #0009, 0 1px 1px #d2eaff88, 0 0 0 2px #0002;
+  }
+  .wind-display { display: flex; align-items: center; gap: .27rem; font-variant-numeric: tabular-nums }
+  .wind-display svg { width: 1.22rem }
+  .wind-display small { font-size: .77rem; color: #99c9e6 }
+  #wind-now { text-align: right; min-width: 3.5ch; font-size: 1rem; text-shadow: 0 0 .45rem #3fcdf894 }
+  #hour-value {
+    padding: 0 0 0 .67rem; border-left: 1px solid #679bb454; border-radius: 0;
+    font: 560 1.17rem/1.26 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+    font-variant-numeric: tabular-nums; background: none; color: #ffda92;
+    text-shadow: 0 0 7px #faa13785; box-shadow: none;
+  }
+  #rate, #reset { font-size: .94rem; font-weight: 620 }
+  #reset { margin-left: .13rem }
+}
+@media (min-width: 888px) and (min-height: 481px) and (hover: hover) and (pointer: fine) {
+  #scope { display: block; width: clamp(4rem,6.65vw,5.75rem); height: 1.61rem }
+}
+/* Keep the pressure surface and glyphs on the same DOM layer on touch
+   screens, including when a browser toolbar changes only the visual viewport. */
+.touch-glass .pane, .touch-glass #panel, .touch-glass #status {
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.touch-glass { --rim: #b2ebff99; --glint: #e5f7ff6b; --body: #061327e8 }
+.touch-glass[data-weather=gold] { --glint: #fff2ca88; --rim: #ffdb9c9e }
+.touch-glass[data-weather=rain] { --glint: #bbeaff91; --body: #0c1932ed }
+.touch-glass[data-weather=ice] { --glint: #e7fdffc7; --rim: #c5f4ffce; --body: #102a49e8 }
+.touch-glass .deck, .touch-glass #front {
+  background: linear-gradient(165deg,#42627ded, #12293ee8 48%,var(--body) 80%,#203f5ded);
+  box-shadow: inset 0 1px 1px var(--glint), inset 0 0 0 1px #bde8ff55,
+    inset 0 -2px 2px #8fa9c680, 0 3px 11px #01102075;
+}
+.touch-glass .moment {
+  background: linear-gradient(170deg,#7898b987,#3e587476 45%,#132538a3 55%,#2345659a);
+  box-shadow: inset 0 1px 1px var(--glint), inset 0 -1px 2px #b3deff61, 0 2px 2px #0007;
+}
+.touch-glass .moment[aria-pressed=true] {
+  background: linear-gradient(160deg,#a16e3e,#614021 64%,#8d5d31);
+  box-shadow: inset 0 1px 1px #fff3bd9e, inset 0 0 0 1px #ffd27bce, 0 0 5px #f3a13366;
+}
+.touch-glass button:active:not(:disabled) { filter: brightness(1.38); transform: scale(.967); transition: none }
+.touch-drop {
+  position: fixed; z-index: 8; pointer-events: none; width: 56px; height: 56px;
+  margin: -28px; border-radius: 50%; opacity: 0;
+  border: 1.5px solid var(--rim); box-shadow: inset 0 0 7px #dcf8ff97, 0 0 3px #9be4ff82;
 }
 @media (prefers-reduced-motion: reduce) { button { transition: none } }

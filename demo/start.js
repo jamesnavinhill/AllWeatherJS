@@ -5,7 +5,7 @@ import {presets} from '../src/weather.js';
 export const moments={
   summer:{season:0,day:205,hour:15+52/60,north:78,seed:2885,pitch:.23,yaw:.09,
     preset:'fair',weather:{clouds:.36,speed:1.4,fog:.01}},
-  autumn:{season:2,day:276,hour:17+7/60,north:60,seed:2026,pitch:.047,yaw:.24,adjust:.41,
+  autumn:{season:2,day:276,hour:17+7/60,north:60,seed:2026,channel:1950,pitch:.047,yaw:.24,adjust:.41,
     preset:'fair',weather:{clouds:.42,speed:7.6},leafWater:.57,wetness:.28},
   winter:{season:3,day:355,hour:16+36/60,north:92,seed:2885,pitch:.028,yaw:.29,adjust:.05,
     preset:'snow',weather:{clouds:.42,snow:.61,fog:.02,speed:1.2},snowCover:.94},

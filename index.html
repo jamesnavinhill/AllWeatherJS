@@ -75,6 +75,9 @@
     <a id="trailer" href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Launch.mp4" target="_blank" rel="noopener noreferrer" aria-label="Watch launch trailer with sound, 10 seconds">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.8v10.4L13 8Z" fill="currentColor"/></svg>Trailer
     </a>
+    <a id="lightning-film" href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Lightning.mp4" target="_blank" rel="noopener noreferrer" aria-label="Watch lightning film with thunder, 21 seconds. Contains bright flashes.">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.8v10.4L13 8Z" fill="currentColor"/></svg>Lightning film
+    </a>
     <button id="front" class="pane" aria-pressed="false" title="Play a 30-second storm front">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path class="off" d="M13.5 1 4 14h6.9L9.4 23 20 9h-7.7Z" fill="url(#gold)" stroke="#fff1ba" stroke-width=".85"/>
@@ -118,7 +121,7 @@
         <button data-value="high" aria-pressed="true">High</button>
       </div>
     </section>
-    <div class="deck pane">
+    <div class="deck pane" role="group" aria-label="Weather station">
         <button id="play" class="orb pane" aria-label="Pause" title="Pause (space)" aria-pressed="true">
           <svg viewBox="0 0 24 24"><path class="off" d="M6 3.8 21 12 6 20.2Z"/><path class="on" d="M5 3h4.5v18H5zm9.5 0H19v18h-4.5z"/></svg>
         </button>
@@ -190,7 +193,16 @@
             <path class="moon" fill="url(#pearl)" d="M34 27A17 17 0 0 1 17 4a16 16 0 1 0 17 23Z"/>
           </svg>
         </div>
-        <output for="hour" id="hour-value" aria-live="off">17:40</output>
+        <div class="readout">
+          <canvas id="scope" width="180" height="52" aria-hidden="true"></canvas>
+          <div class="wind-display" title="Local wind at ten metres">
+            <svg viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" aria-hidden="true">
+              <path d="M1 6h11a2.5 2.5 0 1 0-2.45-3M4 10h15a3 3 0 1 0-3-3.5M1 14h10a2.5 2.5 0 1 1-2.5 3"/>
+            </svg>
+            <span id="wind-now" aria-live="off">7.6</span><small>m/s</small>
+          </div>
+          <output for="hour" id="hour-value" aria-live="off">17:40</output>
+        </div>
         <button id="reset" aria-label="Reset weather and view" title="Reset weather and view (Home)">
           <svg viewBox="0 0 24 24"><path d="M12 4a9 9 0 1 1-8 5m8-8-4 3 4 3"/></svg>
         </button>

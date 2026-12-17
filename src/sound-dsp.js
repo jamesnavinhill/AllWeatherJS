@@ -1,6 +1,10 @@
 // Standalone AudioWorklet module. The same renderer runs offline without a DOM.
 const tau = 2 * Math.PI
 const controlFrames = 64
+const thunderEnvelopeRate = 256
+const thunderReflectionSeconds = [.17, .29, .46, .70, 1.01, 1.42, 1.96, 2.62]
+const thunderReflectionGains = [.34, .27, .22, .17, .13, .095, .068, .046]
+const thunderReflectionSides = [.27, -.23, .20, -.17, .14, -.12, .09, -.07]
 const partial = (hz, rate) => 1 - Math.exp(-tau * hz / rate)
 const fade = (x, y, t) => x + (y - x) * t
 
@@ -170,78 +174,154 @@ function impacts(rate, rng) {
   return { tap, add, get active() { return active } }
 }
 
-// One flash is a chain of arrivals from the channel and its reflections.
-// Distance softens the front and attenuates the high-frequency crack first.
+// A lightning strike has a broadband, splintering front, a delayed pressure
+// body and short filtered reflections. Envelopes and its echo line are made
+// once per strike; the render callback only advances fixed-size DSP state.
 function discharge({ arrival, distance, pan, strength }, rate, seed) {
   const rng = random(seed), start = Math.round(arrival * rate)
-  const air = 1 / (1 + distance / 430)
-  const gain = strength / (1 + distance / 1800)
-  const attack = .003 + .099 * (1 - air)
-  const l = Math.sqrt(1 - .88 * pan), r = Math.sqrt(1 + .88 * pan)
-  const boom = new Float32Array(1026), crack = new Float32Array(1026)
-  const low = partial(87, rate), dc = partial(24, rate)
-  const body = partial(315, rate), top = partial(1680, rate)
-  function pulse(offset, amplitude, decay, blur) {
-    const first = Math.ceil(offset * 128), t = first / 128 - offset
-    const rise = Math.exp(-1 / (128 * (attack + blur)))
-    const tail = Math.exp(-1 / (128 * decay)), front = Math.exp(-1 / (128 * .13 * decay))
-    let up = Math.exp(-t / (attack + blur)), low = Math.exp(-t / decay)
-    let high = Math.exp(-4.5 * offset - t / (.13 * decay))
-    for (let i = first; i < 1025; ++i) {
-      const envelope = amplitude * (1 - up) * Math.min(1, (1024 - i) / 96)
-      boom[i] += envelope * low
-      crack[i] += envelope * high
-      up *= rise
-      high *= front
-      low *= tail
+  const metres = Math.max(0, distance), air = 1 / (1 + metres / 430)
+  // White noise feeds fixed-width bands. Compensate for the lower noise
+  // density per Hz at a higher sample rate.
+  const distanceGain = strength / Math.hypot(1, metres / 1660)
+  const level = .36 * Math.sqrt(rate / 48000) * distanceGain
+  const crackAir = air ** .78, bodyAir = air ** .32
+  const leftPan = Math.sqrt(1 - .88 * pan), rightPan = Math.sqrt(1 + .88 * pan)
+  // Only the envelope is subsampled. The pressure signal and the onset
+  // sample run on the audio clock, including on high-rate devices.
+  const crackRate = Math.min(8000, rate)
+  const crack = new Float32Array(Math.ceil(.23 * crackRate) + 1)
+  for (let i = 1; i < crack.length; ++i) {
+    const t = i / crackRate
+    crack[i] = (1 - Math.exp(-t / .0008)) * Math.exp(-t / .052)
+  }
+  // Fine, deterministic crackles make the leading edge rattle instead of
+  // sounding like a single click. This work happens only when a flash lands.
+  for (let i = 0; i < 30; ++i) {
+    const center = Math.round((.003 + .16 * rng() ** 1.18) * crackRate)
+    const decay = (.002 + .009 * rng()) * crackRate
+    const amount = .07 + .24 * rng()
+    const end = Math.min(crack.length, center + Math.ceil(5.5 * decay))
+    let tail = amount
+    const loss = Math.exp(-1 / decay)
+    for (let j = center; j < end; ++j) {
+      crack[j] += tail
+      tail *= loss
     }
   }
-  pulse(0, .96, .54, 0)
-  pulse(.028 + rng() * .1, .41, .47, .014)
-  pulse(.091, .63, 1.84, .19)
-  for (let i = 0; i < 15; ++i) {
-    const t = .11 + 2.45 * rng() ** 1.5
-    pulse(t, (.068 + .27 * rng()) / (1 + t * .41), .36 + rng(), .027 + .13 * rng())
-  }
-  const decay = Math.exp(-tau * 28 / rate)
-  const pitch = tau * (91 + 27 * rng()) / rate
-  let a = 0, b = 0, c = 0, d = 0, y = 0, z = 0, west = 0, east = 0, inside
-  const shelterRate = 1 - Math.exp(-1 / (rate * .16))
-  let tone = 0, excite = 0
-  function add(left, right, frame, shelter) {
-    const first = Math.max(0, start - frame)
-    const end = Math.min(left.length, start + 8 * rate - frame)
-    const power = gain * Math.sqrt(rate / 48000)
-    inside ??= shelter
-    for (let i = first; i < end; i++) {
-      inside = fade(inside, shelter, shelterRate)
-      const level = power * (1 - .39 * inside)
-      const u = (frame + i - start) * 128 / rate, k = Math.floor(u)
-      const rumble = fade(boom[k], boom[k + 1], u - k)
-      const shock = fade(crack[k], crack[k + 1], u - k) * air * air * (1 - .76 * inside)
-      const x = 2 * rng() - 1
-      a += top * (x - a)
-      b += body * (a - b)
-      c += low * (b - c)
-      d += dc * (c - d)
-      if (!tone || (frame + i - start) % controlFrames === 0) {
-        const omega = pitch * (.8 + .63 / (1 + u * .022))
-        tone = 2 * decay * Math.cos(omega)
-        excite = (1 - decay) * Math.sin(omega)
+
+  const body = new Float32Array(Math.ceil(4.3 * thunderEnvelopeRate) + 1)
+  const bodyDecay = 1.14 + 1.69 * (1 - air)
+  // Different parts of a long channel arrive in clusters. A second,
+  // slower swell across the valley keeps the roll from becoming a hiss.
+  const claps = [[0, 1, .14], [.105 + rng() * .17, .78, .23],
+    [.42 + rng() * .25, .6, .28], [1 + rng() * .49, .64, .37],
+    [1.95 + rng() * .54, .48, .47]]
+  const duck = new Float32Array(4 * thunderEnvelopeRate + 1)
+  for (let i = 0; i < body.length; ++i) {
+    const t = i / thunderEnvelopeRate - .025
+    if (t > 0) {
+      const tail = t > 3.9 ? Math.max(0, (4.3 - t) / .4) : 1
+      let rumble = .41 * Math.exp(-t / bodyDecay)
+      for (const [time, gain, decay] of claps) {
+        const age = t - time
+        if (age >= 0) rumble += gain * (1 - Math.exp(-age / (.009 + time * .1))) * Math.exp(-age / decay)
       }
-      const cavity = tone * y - decay * decay * z + excite * x
-      z = y
-      y = cavity
-      west += body * (2 * rng() - 1 - west)
-      east += body * (2 * rng() - 1 - east)
-      const direct = (4 * (c - d) + (b - c) * (.41 + air) + 1.89 * cavity) * rumble +
-        shock * (1.11 * (a - b) + .21 * x)
-      const echo = rumble * Math.min(.63, u * .014)
-      left[i] += level * (direct * l + west * echo)
-      right[i] += level * (direct * r + east * echo)
+      body[i] = (1 - Math.exp(-t / .016)) * rumble * tail
     }
   }
-  return { add, start, end: start + 8 * rate }
+  for (let i = 0; i < duck.length; ++i) {
+    const t = i / thunderEnvelopeRate
+    const onset = 1 - Math.exp(-t / .006)
+    duck[i] = onset * (.53 * Math.exp(-t / .26) + .57 * Math.exp(-Math.max(0, t - .035) / 1.06))
+  }
+
+  const echo = new Float32Array(Math.ceil(rate * 3.75))
+  const echoDelay = new Uint32Array(thunderReflectionSeconds.length)
+  const echoGain = new Float32Array(thunderReflectionSeconds.length)
+  const echoLeft = new Float32Array(thunderReflectionSeconds.length)
+  const echoRight = new Float32Array(thunderReflectionSeconds.length)
+  const echoCut = new Float32Array(thunderReflectionSeconds.length)
+  const echoState = new Float32Array(thunderReflectionSeconds.length)
+  const delayScale = .82 + .58 * (1 - air)
+  let echoHz = 460 + 1950 * air
+  for (let i = 0; i < thunderReflectionSeconds.length; ++i) {
+    echoDelay[i] = Math.round(thunderReflectionSeconds[i] * delayScale * rate)
+    echoGain[i] = thunderReflectionGains[i]
+    const echoPan = Math.max(-1, Math.min(1, pan * .72 + thunderReflectionSides[i]))
+    echoLeft[i] = Math.sqrt(1 - .88 * echoPan)
+    echoRight[i] = Math.sqrt(1 + .88 * echoPan)
+    echoCut[i] = partial(echoHz, rate)
+    echoHz *= .81
+  }
+
+  const lowCut = partial(82, rate), deepCut = partial(31, rate)
+  const bodyCut = partial(220 + 160 * air, rate)
+  const presenceCut = partial(Math.min(1800, rate * .34), rate)
+  const highCut = partial(Math.min(6200, rate * .43), rate)
+  const echoFeedCut = partial(Math.min(3900, rate * .32), rate)
+  const dcCut = partial(8, rate)
+  const shelterRate = 1 - Math.exp(-1 / (rate * .16))
+  let low = 0, deep = 0, chest = 0, mid = 0, presence = 0, high = 0, dc = 0, echoFeed = 0, inside
+
+  function envelopeAt(values, sample, frequency = thunderEnvelopeRate) {
+    const position = sample * frequency / rate
+    const index = Math.floor(position)
+    if (index < 0 || index >= values.length - 1) return 0
+    return fade(values[index], values[index + 1], position - index)
+  }
+  function duckAt(frame) {
+    const value = envelopeAt(duck, frame - start)
+    return value * distanceGain
+  }
+  function add(outputL, outputR, frame, shelter) {
+    const first = Math.max(0, start - frame)
+    const end = Math.min(outputL.length, start + 8 * rate - frame)
+    inside ??= shelter
+    for (let i = first; i < end; ++i) {
+      const sample = frame + i - start
+      if (sample < 0) continue
+      inside = fade(inside, shelter, shelterRate)
+      const noise = 2 * rng() - 1
+      low += lowCut * (noise - low)
+      deep += deepCut * (low - deep)
+      mid += bodyCut * (noise - mid)
+      chest += bodyCut * (mid - chest)
+      presence += presenceCut * (noise - presence)
+      high += highCut * (noise - high)
+
+      const crackEnv = sample < .23 * rate ? envelopeAt(crack, sample, crackRate) : 0
+      const bodyEnv = envelopeAt(body, sample)
+      const crackle = crackEnv * (
+        .56 * crackAir * (high - presence) +
+        .87 * bodyAir * (presence - mid) +
+        .25 * (mid - low)
+      ) * (1 - .68 * inside)
+      // The steep upper roll-off separates the bass wave from the rain.
+      // Keep some attack above 200 Hz for small loudspeakers.
+      const pressure = bodyEnv * (
+        7.8 * (low - deep) + 3.2 * (chest - low) + .37 * bodyAir * (mid - chest)
+      ) * (1 - .22 * inside)
+      const direct = level * (4.38 * crackle + 2.23 * pressure)
+      dc += dcCut * (direct - dc)
+      const audible = direct - dc
+
+      echoFeed += echoFeedCut * (audible - echoFeed)
+      echo[sample % echo.length] = echoFeed
+      let reflectionL = 0, reflectionR = 0
+      for (let j = 0; j < echoDelay.length; ++j) {
+        const delay = echoDelay[j]
+        if (sample < delay) continue
+        const delayed = echo[(sample - delay) % echo.length]
+        echoState[j] += echoCut[j] * (delayed - echoState[j])
+        const reflected = echoState[j] * echoGain[j]
+        reflectionL += reflected * echoLeft[j]
+        reflectionR += reflected * echoRight[j]
+      }
+      outputL[i] += audible * leftPan + reflectionL
+      outputR[i] += audible * rightPan + reflectionR
+    }
+  }
+  return { add, duckAt, start, end: start + 8 * rate }
 }
 
 function limit(x) {
@@ -340,6 +420,17 @@ export function weatherMixer(rate, seed, initial) {
       r.fill(0)
       if (!thunder.length) return
     } else ambience(l, r)
+    if (thunder.length) {
+      for (let i = 0; i < l.length; ++i) {
+        let activity = 0
+        for (let j = 0; j < thunder.length; ++j) {
+          activity = Math.max(activity, thunder[j].duckAt(frame + i))
+        }
+        const foreground = 1 - .77 * activity
+        l[i] *= foreground
+        r[i] *= foreground
+      }
+    }
     for (let i = thunder.length - 1; i >= 0; --i) {
       const event = thunder[i]
       if (event.start < head) event.add(l, r, frame, target.shelter)

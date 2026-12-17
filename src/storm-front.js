@@ -1,3 +1,5 @@
+import {leaderTime,strokeAt} from './weather/lightning.js';
+
 // Y up, metres, downwind bearing clockwise from -Z. The 30 s coordinate
 // is a compressed weather sequence, not a velocity applied to raindrops.
 const clamp=t=>Math.max(0,Math.min(1,t));
@@ -11,9 +13,6 @@ const band=(a,b,c,d,t)=>ramp(a,b,t)-ramp(c,d,t);
 function area(a,b,t){
   const u=clamp((t-a)/(b-a));
   return (b-a)*u*u*u*(1-.5*u)+Math.max(0,t-b);
-}
-function pulse(age){
-  return age<0||age>.59?0:(1-Math.exp(-age*142))*Math.exp(-age*12.7);
 }
 
 export function createStormFront({duration=30,direction=217,seed=1,origin={x:0,z:0},span=3300}={}){
@@ -31,8 +30,8 @@ export function createStormFront({duration=30,direction=217,seed=1,origin={x:0,z
       x:origin.x+along*axisX-cross*axisZ,y:height,z:origin.z+along*axisZ+cross*axisX,strength});
   }
   const events=Object.freeze([
-    strike(9.56+.31*Math.sin(twist),-775,887+135*Math.cos(twist),417,1),
-    strike(16.81+.42*Math.cos(twist),-386,969+105*Math.sin(twist),445,.92)
+    strike(9.56+.31*Math.sin(twist),-775,887+135*Math.cos(twist),394,.97),
+    strike(16.81+.42*Math.cos(twist),-244,614+82*Math.sin(twist),369,1)
   ]);
   function sample(seconds,x=origin.x,z=origin.z,out={}){
     if(!Number.isFinite(seconds)||!Number.isFinite(x)||!Number.isFinite(z))throw new TypeError('Expected finite seconds, x and z');
@@ -64,10 +63,16 @@ export function createStormFront({duration=30,direction=217,seed=1,origin={x:0,z
       14*(area(4,10,phase)-area(19,25,phase)))*duration/30;
     out.coveredTime=(area(0,3,phase)-area(26,30,phase))*duration/30;
     out.event=seconds>=events[1].time?1:seconds>=events[0].time?0:-1;
-    const event=events[out.event],age=event?seconds-event.time:Infinity;
-    out.bolt=event?clamp(event.strength*(1.39*pulse(age)+.69*pulse(age-.156)+.29*pulse(age-.327))):0;
-    out.charge=age<1.6?event.strength*(1-Math.exp(-age*47))*Math.exp(-age*4.15)+.25*out.bolt:0;
-    return out;
+    const next=events[out.event+1];
+    const index=next&&seconds>=next.time-leaderTime?out.event+1:out.event;
+    const source=events[index];
+    out.source=source&&seconds-source.time<2.4?source:null;
+    // The upper charge pocket drifts sideways relative to the contact.
+    // Keep x/z on the event itself at the audible ground location.
+    const lean=index===1?204:-87;
+    out.cloudX=out.source?source.x+axisZ*lean:0;
+    out.cloudZ=out.source?source.z+axisX*lean:0;
+    return strokeAt(out.source?seconds-source.time:2.4,source?.strength??0,index,out);
   }
   return Object.freeze({duration,direction,origin,span,seed,events,sample});
 }

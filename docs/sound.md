@@ -81,9 +81,12 @@ Send one signal per flash. The defaults are the current audio time in seconds,
 1200 metres, center pan and strength 0.8. Pan runs from −1 on the left to
 +1 on the right. The return value is the acoustic arrival time on the same
 clock, or `null` while stopped. In the example the first sound arrives two
-seconds after the flash. Distance also softens the front of the sound and
-reduces its high frequencies. Scheduled and active discharges share eight
-slots. Additional flashes are ignored while all slots are occupied.
+seconds after the flash. Distance also softens the front and reduces its high
+frequencies without moving the supplied arrival time. A nearby strike has a
+sharp crack, a low pressure body and widening stereo reflections. During a
+strike the weather bed eases back so thunder stays in front without hard
+clipping. Scheduled and active discharges share eight slots. Additional
+flashes are ignored while all slots are occupied.
 
 ## Connect to a weather simulation
 
@@ -92,6 +95,9 @@ distance and pan from world coordinates in metres. The default observer is
 the origin and its default right vector points along +X. Use the camera's
 world right vector when the listener turns. The callback starts propagation
 on the audio clock as the flash is received, independent of simulation time.
+The demo places the first crack at the listener's height on the strike's
+vertical axis, clamped between terrain and cloud. To use the cloud position
+directly, pass the unmodified callback argument as in this example.
 
 ```js
 import { createWeather } from 'allweatherjs/weather'

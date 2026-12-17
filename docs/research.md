@@ -22,6 +22,12 @@ The procedural examples [Cloud Surfing](https://github.com/Aureliengmz/cloud-sur
 
 [Kinga Aszyk, Hybrid Weather Simulation System for Real-Time Rendering (CESCG 2026)](https://cescg.org/cescg_submission/hybrid-weather-simulation-system-for-real-time-rendering/) discusses state transitions conditioned on weather. Our [forecast](../src/weather/forecast.js) is a small seeded transition rule with seasonal probabilities and local solar hours. Wind displacement is integrated analytically during transitions. There is no trained pressure model or fluid simulation.
 
+## Lightning and cloud light
+
+Theodore Kim and Ming C. Lin describe a branching discharge and the optical broadening of a narrow channel in [Physically Based Animation and Rendering of Lightning, section 5](https://mat.ucsb.edu/Publications/tkim_lightning.pdf#page=5). Here [seeded paths](../src/weather/channel.js) use displaced midpoints. The [renderer](../src/lightning.js) approximates scattering with overlapping, depth-tested profiles in a single mesh. It does not solve an electric potential field or convolve the image with a measured scattering kernel.
+
+Andrew Schneider's [GDC talk on volumetric superstorms, slide 93](https://media.gdcvault.com/GDC%2B2022/Speaker%2BSlides/TheReal-timeVolumetricSuperstormsOfHorizonForbiddenWest_Schneider_Andrew.pdf#page=93) separates a stable cloud mask from the flash animation. The [cloud march](../src/clouds/march.js) evaluates a world-space mask at occupied samples and modulates it with the return pulses and slower afterglow. No extra light volume is stored.
+
 ## What we compare in motion
 
 - The [2019 SIGGRAPH course on an integrated atmospheric world](https://advances.realtimerendering.com/s2019/) discusses consistency between the view, reflections and illumination. Check that the shadow travels with the bank, that reflections sample the current sky and that the light direction agrees with the disk. Applications can use the current screen sky and a projected shadow field. A full sky irradiance probe grid remains application work.

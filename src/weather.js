@@ -75,7 +75,7 @@ export function createWeather({
     ...goal,time:0,hour:wrap(hour,24),day:1+wrap(day-1,365),season,rainbow,
     flow:{x,y:0,z},airTravel:0,windX:0,windZ:0,wind:0,
     sun:{},moon:{},horizon:{},tint:{},
-    passage:null,front:goal.rain,charge:0,flash:{id:0,x:0,y:0,z:0,time:-2,strength:0},
+    passage:null,strike:null,front:goal.rain,charge:0,flash:{id:0,x:0,y:0,z:0,time:-2,strength:0},
     wetness:goal.rain,leafWater:goal.rain,fabric:goal.rain,snowCover:goal.snow
   };
   function wind(){
@@ -97,7 +97,7 @@ export function createWeather({
     if(!front&&!active)return s;
     if(active)copyBase(s,background);
     active=front;start=s.time;lastEvent=-1;pending=false;
-    s.passage=null;s.charge=0;s.flash.strength=0;
+    s.passage=s.strike=null;s.charge=0;s.flash.strength=0;
     flash.reset();
     if(front){
       copyBase(background,s);
@@ -122,7 +122,10 @@ export function createWeather({
     s.front=blend(s.front,p.band,w);s.rain=blend(s.rain,p.rain,w);
     s.storm=blend(s.storm,p.storm,w);s.snow*=1-w;
     s.clouds=blend(s.clouds,p.clouds,w);s.fog=blend(s.fog,p.fog,w);
-    if(!flashes){p.bolt=p.charge=0;return}
+    if(!flashes){
+      p.bolt=p.charge=p.leader=p.returnStroke=p.impact=p.afterglow=0;
+      p.source=null;s.strike=null;return;
+    }
     s.charge=p.charge;
     if(p.event>lastEvent){
       lastEvent=p.event;
@@ -130,6 +133,8 @@ export function createWeather({
       Object.assign(s.flash,event,{time:start+event.time,id:s.flash.id+1});
       pending=true;
     }
+    p.id=s.flash.id+(p.age<0?1:0);
+    s.strike=p.source?p:null;
   }
   function step(dt,observer){
     if(active)copyBase(s,background);
@@ -170,7 +175,7 @@ export function createWeather({
       step(next-s.time,observer);
       s.time=next;
       if(next>=stop-1e-9){
-        active=null;s.passage=null;s.charge=0;s.flash.strength=0;
+        active=null;s.passage=s.strike=null;s.charge=0;s.flash.strength=0;
       }
     }
     if(dt===0||s.time<end)step(end-s.time,observer);

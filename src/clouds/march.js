@@ -29,6 +29,7 @@ uniform float aspect,tanFov,jitter;
 uniform vec2 pixelSize,offset;
 uniform int steps,mode,lightSteps;
 uniform float sampleBudget,bow;
+uniform vec4 discharge;
 ${volume}
 ${cloudShape}
 ${airLight}
@@ -40,6 +41,30 @@ ${beams}
 ${intersection}
 // Longer intervals near the horizon sample a prefiltered version of the
 // volume. The close light taps are kept tight to recover the small lobes.
+vec3 lightDischarge(vec3 p,float rho,float height){
+  vec3 delta=p-flashPoint;
+  vec3 q=delta*vec3(.003,.004,.003);
+  float nearby=dot(q,q);
+  if(nearby>11.)return vec3(.016,.022,.035)*charge;
+  // Two channels of scattered light. The short blue-white return
+  // originates at the channel, the slower lobe fans out in the cloud.
+  float age=max(0.,discharge.w);
+  // Hold the charge pockets in world space while the density field moves.
+  // All strokes sample the same mask, with a different intensity in time.
+  vec2 wisps=cloudGrain(delta*.0024+.53,.35);
+  float depth=.17+.83*smoothstep(.16,.71,wisps.x+.42*wisps.y-.25);
+  float arc=exp(-nearby*5.7);
+  float spread=exp(-nearby*(1.97-.85*smoothstep(.0,.47,age)));
+  vec3 branch=q-vec3(.75,.31,-.23);
+  vec3 pocket=q+vec3(.63,-.23,-.09);
+  float reach=exp(-dot(branch,branch)*3.49);
+  float fork=exp(-dot(pocket,pocket)*4.95);
+  float scattered=(.088+.91*rho)*depth;
+  float energy=charge*(.023+1.16*spread+3.89*arc)+discharge.x*(.38+6.6*arc)*spread;
+  float flicker=(2.3*fork+reach)*discharge.x;
+  vec3 glow=vec3(.318,.346,1.)*discharge.z*(1.37*spread+reach*1.72+fork*.79);
+  return (vec3(.474,.564,1.)*(energy+flicker)+glow)*scattered*(1.+.32*height);
+}
 float sunlight(vec3 p,float h,float solarRise,float density){
   float tau=1.27*density;
   float d=6.4;
@@ -95,12 +120,7 @@ vec4 trace(vec3 ray){
           float heavy=belly*smoothstep(.13,2.1,lightDepth+.71*ceiling);
           radiance*=mix(vec3(1.),vec3(.39,.5,.68),heavy);
         }
-        if(charge>0.){
-          vec3 strike=(p-flashPoint)*vec3(.003,.004,.003);
-          float nearby=dot(strike,strike);
-          float scattered=3.3*exp(-nearby)+stormTiming.y*12.*exp(-nearby*3.1);
-          radiance+=vec3(.59,.72,1.)*charge*(.032+scattered);
-        }
+        if(charge>0.)radiance+=lightDischarge(p,density,y);
         float air=exp(-distance*(.000059+.000086*front+.00112*haze+.000056*(1.-smoothstep(.023,.16,h))));
         radiance=mix(horizonColor*vec3(.58,.68,.87),radiance,air);
         colour+=trans*mass*radiance;
@@ -132,6 +152,14 @@ vec4 trace(vec3 ray){
     vec3 mist=rainDistanceColour(horizonColor,cell.x,cell.y);
     float belt=(1.-smoothstep(.012,.39,h))*smoothstep(-.075,.026,h);
     colour=mix(colour,mist,belt*(.32*rainfall+.52*cell.y));
+  }
+  if(charge>.001){
+    // Let the wet air in front of the deck carry light from the actual
+    // strike. The angle follows the world-space source during a pan.
+    vec3 channel=flashPoint-origin;
+    float align=clamp(dot(ray,normalize(channel)),0.,1.);
+    float corona=pow(align,83.)+.32*pow(align,19.);
+    colour+=vec3(.37,.47,1.)*corona*(.27*charge+.15*discharge.z)*(.71+.29*rainfall);
   }
   // Primary bow in angular space about the antisolar direction. Falling
   // droplets are in front of the sky but behind opaque scene geometry.

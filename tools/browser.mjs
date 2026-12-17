@@ -90,6 +90,13 @@ try{
   await page.waitForFunction(()=>document.querySelector('#sky[data-ready]')||
     document.querySelector('#status').textContent.startsWith('Could not'),null,{timeout:75000});
   const defaultTime=await text('hour-value');
+  assert.equal(await text('wind-now'),'7.6');
+  assert.ok(await control('hour').evaluate(el=>el.getBoundingClientRect().width>100));
+  assert.ok(await page.locator('.deck').evaluate(deck=>{
+    const play=deck.querySelector('#play').getBoundingClientRect(),body=deck.getBoundingClientRect();
+    const gap=deck.querySelector('#moments').getBoundingClientRect().left-play.right;
+    return Math.abs(play.x+.5*play.width-body.x-.5*body.height)<1 && gap>24;
+  }),'Round transport is off centre or lacks clearance');
 
   // The valley starts in autumn. The three groups expose pressed buttons.
   assert.equal(await page.url(),url);
@@ -319,7 +326,38 @@ try{
   assert.equal(await attr('front','aria-pressed'),'false');
   assert.deepEqual(errors,[]);
   assert.deepEqual(warnings.filter(s=>/validation|shader error|device lost|context lost|uncaptured/i.test(s)),[]);
-  console.log('PASS',renderer,production?'production':'development','six scenes, storm playback, three views, share/reset, weather extremes, quality, input, 5 viewports');
+  await page.close();
+  // A mobile toolbar can change height before the first interaction.
+  // The key backgrounds and their labels must remain on the same layer.
+  const phone=await browser.newPage({isMobile:true,hasTouch:true,deviceScaleFactor:2,
+    viewport:{width:369,height:735},reducedMotion:'no-preference'});
+  phone.on('pageerror',e=>errors.push(e.message));
+  await phone.goto(url+'&paused');
+  await phone.waitForSelector('#sky[data-ready=true]',{timeout:75000});
+  await phone.setViewportSize({width:369,height:607});
+  assert.ok(await phone.locator('.deck').evaluate(deck=>{
+    if(!document.body.classList.contains('touch-glass')||document.body.classList.contains('refracted'))return false;
+    const tray=deck.getBoundingClientRect();
+    return tray.bottom<=innerHeight&&tray.left>=0&&tray.right<=innerWidth&&
+      [...deck.querySelectorAll('.moment')].every(button=>{
+        const key=button.getBoundingClientRect();
+        return getComputedStyle(button).backgroundImage!=='none'&&
+          [...button.querySelectorAll('svg, small')].every(el=>{
+            const box=el.getBoundingClientRect();
+            return box.width>0&&box.left>=key.left&&box.right<=key.right&&box.top>=key.top&&box.bottom<=key.bottom;
+          });
+      });
+  }),'Initial touch layout drifted after toolbar resize');
+  const winter=phone.locator('#moments [data-value="winter"]');
+  await winter.evaluate(el=>el.addEventListener('pointerdown',()=>{
+    el.dataset.responded=String(document.querySelector('.touch-drop')?.getAnimations().length===1);
+  },{once:true}));
+  await winter.tap();
+  assert.equal(await winter.getAttribute('data-responded'),'true','Touch feedback did not start on pointerdown');
+  assert.equal(await winter.getAttribute('aria-pressed'),'true');
+  await phone.close();
+  assert.deepEqual(errors,[]);
+  console.log('PASS',renderer,production?'production':'development','six scenes, storm playback, three views, share/reset, weather extremes, desktop dial and first touch after mobile resize');
   if(warnings.length)console.log('Browser warnings',Array.from(new Set(warnings)).map(s=>s.slice(0,200)));
 }finally{
   await browser?.close();

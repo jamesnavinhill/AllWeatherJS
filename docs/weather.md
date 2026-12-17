@@ -73,9 +73,23 @@ The season selects weather probabilities. Day of year controls solar declination
 | `sunlight`, `ambient`, `daylight`, `moonlight`, `sunset`, `night` | Relative lighting factors. The host chooses absolute light intensities |
 | `flow`, `airTravel` | Integrated displacement used by the cloud shaders. Flow is a sampling offset |
 | `charge`, `flash` | Current light pulse and latest event. Read `charge` for brightness, not the age of an old event |
+| `strike` | Active discharge, from the descending leader to the end of the cloud glow. Otherwise `null` |
 | `passage` | Reused local sample during a storm front. Returns to `null` on cancellation or completion |
 
 A lightning callback receives `{id, time, x, y, z, strength}`. Coordinates stay fixed as the observer moves. The callback reports the most recent active event, so a long jump in time does not queue a backlog of thunder. A host can pass that event to [weather sound](sound.md) with the listener position and the camera's right vector.
+
+### Lighting a host scene
+
+`state.strike` is a reused record. Its `age` is measured in seconds from contact. During the 116 ms approach it is negative and `state.flash` still holds the previous event. The following channels are normalized to [0, 1].
+
+| Channel | Use |
+| --- | --- |
+| `leader` | Fraction of the path reached by the descending leader |
+| `returnStroke`, `bolt` | Short light pulses and visible channel intensity |
+| `impact` | Light on nearby surfaces at the terrain contact |
+| `afterglow` | Diffuse cloud light that outlasts the channel |
+
+Use `strike.source.x` and `.z` with your ground height function. The luminous pocket is at `(strike.cloudX, strike.source.y, strike.cloudZ)`. Use the callback for sound so secondary strokes cannot queue extra thunder. Set `flashes: false` to suppress the light and event together.
 
 For replay, store the seed, control changes, observer path and time steps. Continuous wind displacement is integrated during transitions. Wetting, snow, precipitation impacts and local rain sampling also depend on how often you update them. Use a fixed simulation step when these must be repeatable.
 
@@ -140,7 +154,7 @@ function disposeEffects() {
 
 `createSquall` draws additional streaks, snow, airborne leaves in `'autumn'` or petals in `'spring'`. Pass `null` for precipitation only. The optional finite `groundY` enables a shallow spray layer near the observer during a rainy passage. Omit the height when a horizontal approximation is unsuitable. The underlying precipitation controller still owns impacts and runoff. The additional instances use one fixed GPU seed buffer and never generate duplicate contacts.
 
-`createLightning` builds one depth-tested mesh per controller, with a bright core, a halo and forks. It reuses that geometry across return strokes and new strikes. A missing ground height defaults to zero. The channel is visible only during an active passage. Ordinary storm presets keep their diffuse lightning. For delayed thunder, pass each new flash to [weather sound](sound.md) once.
+`createLightning` builds one depth-tested mesh per controller, with a bright core, a halo and forks. It reuses that geometry across return strokes and new strikes. A missing ground height defaults to zero. The mesh follows both ordinary storms and moving fronts. Call `update(camera, state)` every rendered frame, including after a storm ends. It hides the mesh between flashes and leaves the slower cloud light to the sky.
 
 `createMistBanks` places a seeded patch of depth-tested wisps with one instanced draw. Its defaults are 192 banks, radius 880 metres, origin `{x:0,z:0}` and seed 1. The ground callback runs at creation. Return a non-finite value or `null` to skip a location. The update amount is a visual density in [0,1]. These wisps supplement finite-path atmospheric extinction.
 

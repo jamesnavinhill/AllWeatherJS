@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Group, PerspectiveCamera, Scene, Vector3 } from 'three'
 import { createLightning } from '../src/lightning.js'
+import { buildChannel } from '../src/weather/channel.js'
+import { createWeather, createStormFront } from '../src/weather.js'
 
 const flash = { id: 7, x: 42, y: 520, z: -31, time: 1.2, strength: .84 }
 const state = (bolt, overrides = {}) => ({
@@ -20,7 +22,7 @@ function make(seed = 17, groundAt = () => 12, scene = new Scene()) {
 
 function geometrySnapshot(mesh) {
   const { geometry } = mesh
-  const vertexCount = geometry.drawRange.count / 3
+  const vertexCount = geometry.drawRange.count / 6 * 4
   const componentCount = vertexCount * 3
   return {
     indices: geometry.index.array.slice(0, geometry.drawRange.count),
@@ -69,7 +71,15 @@ test('builds a finite, bounded cloud-to-ground bolt with a narrow core and halo'
   assert.equal(core.material.depthTest, true)
   assert.equal(core.material.fog, false)
   const colour = core.geometry.attributes.color
-  assert.ok(colour.getX(0) > colour.getX(12), 'each channel segment has a dimmer halo')
+  const trunk = buildChannel(flash, 17, 12).filter(s => s.level === 0)
+  let exposed = 0
+  for (let i = 0; i < trunk.length; i++) {
+    const channel = colour.getX(i * 8), halo = colour.getX(i * 8 + 4)
+    if (!channel) { assert.equal(halo, 0); continue }
+    assert.ok(channel > halo && halo > 0, 'each exposed channel segment has a dimmer halo')
+    exposed++
+  }
+  assert.ok(exposed > trunk.length * .65 && exposed < trunk.length)
   for (const mesh of effect.group.children) {
     const snapshot = geometrySnapshot(mesh)
     const positions = snapshot.positions
@@ -148,5 +158,27 @@ test('works when attached to a transformed group within the scene', () => {
   root.updateWorldMatrix(true, false)
   const firstVertex = root.localToWorld(new Vector3(world.array[0], world.array[1], world.array[2]))
   assert.ok(Number.isFinite(firstVertex.x))
+  effect.dispose()
+})
+
+test('a descending leader and both returns update radiance on the same buffers', () => {
+  const front = createStormFront({ seed: 2026 })
+  const w = createWeather({ stormFront: front })
+  const { effect, camera } = make(1950)
+  const drawAt = age => effect.update(camera, w.update(front.events[1].time + age - w.state.time))
+  drawAt(-.052)
+  assert.equal(effect.visible, true)
+  const { position, color } = effect.group.children[0].geometry.attributes
+  const revision = position.version, initial = color.version
+  for (const age of [.018, .147, .39]) {
+    drawAt(age)
+    assert.equal(effect.eventId, 2)
+    assert.equal(position.version, revision)
+    assert.ok(color.version > initial)
+    assert.equal(effect.visible, true)
+  }
+  drawAt(1.3)
+  assert.equal(effect.visible, false)
+  assert.ok(w.state.charge > 0)
   effect.dispose()
 })

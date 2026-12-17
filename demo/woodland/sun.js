@@ -82,6 +82,15 @@ export function makeSun(renderer,world,makeMaterial,quality){
     const direct=(2.65+.54*opening)*s.sunlight+.33*s.moonlight;
     u.beam.value.set(s.tint.r,s.tint.g,s.tint.b).multiplyScalar(direct);
     if(s.night>.7)u.beam.value.set(.136,.205,.384).multiplyScalar(s.moonlight);
+    // At peak discharge the channel becomes the dominant key. Reuse the
+    // existing canopy map so wet leaves and their shadows turn together.
+    const hit=s.strike,peak=hit?.returnStroke??0;
+    if(peak>.025){
+      const p=hit.source;
+      flashDirection.set((hit.cloudX??p.x)-center.x,p.y-center.y,(hit.cloudZ??p.z)-center.z).normalize();
+      ray.lerp(flashDirection,Math.min(1,peak*2)).normalize();
+      u.beam.value.multiplyScalar(1-peak).addScaledVector(lightning,peak*3.48);
+    }
     const dry=1-s.wetness;
     u.dome.value.set(.79+.12*dry,.96,1.08).multiplyScalar(s.ambient*(1.43+.82*s.rain+.58*s.storm));
     u.dome.value.addScaledVector(lightning,flash);
@@ -153,6 +162,7 @@ export function makeSun(renderer,world,makeMaterial,quality){
   return {u,update,detail,invalidate(){previous=undefined},dispose(){target.dispose();caster.dispose()}};
 }
 const lightning=new Vector3(.69,.85,1.18);
+const flashDirection=new Vector3();
 const moonMist=new Vector3(.036,.09,.19);
 const golden=new Vector3(1.,.43,.107),frost=new Vector3(.54,.72,1.37);
 const ice=new Vector3(.55,.74,1.41),rose=new Vector3(.94,.38,.54);

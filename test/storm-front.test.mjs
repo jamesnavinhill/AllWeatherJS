@@ -5,6 +5,48 @@ import {initialScene} from '../demo/start.js';
 
 const close=(a,b,tolerance=1e-8)=>assert.ok(Math.abs(a-b)<tolerance,`${a} vs ${b}`);
 const make=()=>createStormFront({seed:2026});
+test('one acoustic event per leader and return sequence, followed by cloud light alone',()=>{
+  const front=make(),events=[];
+  const w=createWeather({stormFront:front,onLightning:e=>events.push(e)});
+  for(const [i,flash] of front.events.entries()){
+    const seek=age=>w.update(flash.time+age-w.state.time);
+    const lead=seek(-.054);
+    assert.ok(lead.strike.leader>0&&lead.strike.leader<1);
+    assert.equal(lead.flash.id,i);
+    assert.equal(lead.strike.id,i+1);
+    assert.equal(lead.strike.impact,0);
+    assert.equal(events.length,i);
+    const root=lead.strike.cloudX;
+    assert.notEqual(root,flash.x);
+    const hit=seek(.02);
+    assert.ok(hit.strike.impact>.9&&hit.strike.returnStroke>.9);
+    assert.equal(hit.strike.cloudX,root);
+    assert.equal(hit.flash.id,i+1);
+    assert.equal(events.length,i+1);
+    const lull=seek(.128).strike.returnStroke;
+    assert.ok(seek(.159).strike.returnStroke>lull*3);
+    const glow=seek(1.24);
+    assert.equal(glow.strike.bolt,0);
+    assert.ok(glow.strike.afterglow>0&&glow.charge>0);
+    assert.equal(seek(2.42).strike,null);
+    assert.equal(events.length,i+1);
+  }
+});
+test('a freely scheduled leader stays in place and has no premature thunder',()=>{
+  const events=[];
+  const w=createWeather({preset:'storm',seed:256,onLightning:e=>events.push(e)});
+  for(let i=0;i<300&&!w.state.strike;i++)w.update(.02,{x:11,z:3});
+  const first=w.state.strike;
+  assert.ok(first&&first.age<0);
+  const {x,z,id}=first.source;
+  assert.equal(events.length,0);
+  w.update(.14,{x:312,z:-156});
+  assert.equal(events.length,1);
+  assert.deepEqual([events[0].x,events[0].z,events[0].id],[x,z,id]);
+  assert.equal(w.state.strike.id,id);
+  w.set('clear',{immediate:true});
+  assert.equal(w.state.strike,null);
+});
 test('a moving storm reaches a distant slope while the camera remains dry',()=>{
   const front=make(),out={};
   assert.equal(front.sample(6,0,-800,out),out);

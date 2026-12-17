@@ -6,7 +6,7 @@ const dice=seed=>()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
 // geometry is seeded once. Frustum clipping, the scene depth test, wind
 // transport and projected shutter footprints all happen on the GPU.
 const flight=/*glsl*/`
-uniform vec4 spray,transport,optic,storm,surface;
+uniform vec4 spray,transport,optic,storm,surface,spark;
 uniform vec3 eye,across,upward,back;
 // In the core of a gust the snow rolls over a horizontal axis. A smooth
 // zero slope at the cell border lets particles leave through either side.
@@ -126,6 +126,10 @@ vec4 fallingParticle(vec4 seed,vec2 uv){
     x=normalize(cross(along+.00001*upward,back))*size;
     y=along*storm.y*(.48+.85*mass);
     alpha=fade*(.145+.55*n)*(.61+.39*mass)*min(1.,.012/size);
+    if(spark.w>.001){
+      float align=max(0.,dot(normalize(rel),spark.xyz));
+      alpha*=mix(1.,.35+1.12*pow(align,14.),spark.w);
+    }
     if(optic.x<1.)alpha*=.52;
   }
   float sheet=.76+.62*sin(tide+1.04*curl);
@@ -206,7 +210,8 @@ export async function createSquall(renderer){
   const material=native?(await import('./gpu/squall.js')).gpuSpray:glMaterial;
   const eye=new Vector3(),across=new Vector3(),upward=new Vector3(),back=new Vector3();
   const spray=new Vector4(),transport=new Vector4(),optic=new Vector4(),storm=new Vector4(),radiance=new Vector4(),surface=new Vector4();
-  const u=Object.fromEntries(Object.entries({eye,across,upward,back,spray,transport,optic,storm,radiance,surface})
+  const spark=new Vector4();
+  const u=Object.fromEntries(Object.entries({eye,across,upward,back,spray,transport,optic,storm,radiance,surface,spark})
     .map(([k,value])=>[k,{value}]));
   let mesh,owner,windX=0,windZ=0,last;
   function attach(root){
@@ -253,7 +258,8 @@ export async function createSquall(renderer){
     const gustAmount=unit(passage?.gust);
     const naturalFlying=theme==='autumn'?Math.min(1,Math.max(0,s.wind-.61)*.71)*(1-snow):0;
     const petals=theme==='spring'&&!cold&&level<.14;
-    const flying=petals?-.96*unit(s.wind*4):Math.max(naturalFlying,theme==='autumn'?gustAmount*(1-snow):0);
+    // Soaked leaves settle as the rain curtain arrives.
+    const flying=petals?-.96*unit(s.wind*4):Math.max(naturalFlying,theme==='autumn'?gustAmount*(1-snow):0)*(1-.83*rain*rain);
     const count=Math.floor(intensity**2*capacity[quality]);
     const fresh=Math.floor(sprayCapacity[quality]*Math.pow(aerosol,1.3));
     if(!count&&!flying&&!fresh){
@@ -264,6 +270,12 @@ export async function createSquall(renderer){
     mesh.visible=true;mesh.geometry.instanceCount=leaves+count+fresh;
     camera.updateMatrixWorld();
     eye.setFromMatrixPosition(camera.matrixWorld);
+    const hit=s.strike;
+    if(hit?.source){
+      const p=hit.source;
+      spark.set(.5*(p.x+(hit.cloudX??p.x))-eye.x,.49*p.y-eye.y,.5*(p.z+(hit.cloudZ??p.z))-eye.z,0);
+      spark.normalize();spark.w=s.charge;
+    }else spark.w=0;
     across.setFromMatrixColumn(camera.matrixWorld,0);
     upward.setFromMatrixColumn(camera.matrixWorld,1);
     back.setFromMatrixColumn(camera.matrixWorld,2);

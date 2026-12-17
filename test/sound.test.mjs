@@ -104,9 +104,27 @@ test('thunder starts on its acoustic sample, pans toward the flash and loses tre
   assert.ok(near.rms > 1.5 * analyse(r.subarray(first, first + rate)).rms)
   const [far] = render(clear, { flashes: [{ ...strike, distance: 3700 }] })
   const distant = analyse(far.subarray(first, first + rate))
+  assert.equal(far.findIndex(v => v !== 0), first + 1)
   assert.ok(distant.rms < near.rms * .55 && distant.brightness < near.brightness)
+  const roll = analyse(l.subarray(first + 2 * rate, first + 3 * rate))
+  assert.ok(roll.rms > .025)
   const [tail] = render(clear, { flashes: [strike], seconds: 9 })
   assert.equal(analyse(tail.subarray(first + 8 * rate)).peak, 0)
+})
+
+test('a close crack stays in front of rain, storm wind and a live gust', () => {
+  const state = { rain: 1, wind: 1, storm: 1, gust: .8, windPan: -.7 }
+  const flash = { arrival: .35, distance: 250, pan: -.7, strength: 1 }
+  const [wet, wetRight] = render(state, { seconds: 4, seed: 777, flashes: [flash] })
+  const [bed] = render(state, { seconds: 4, seed: 777 })
+  const first = Math.round(flash.arrival * rate)
+  const front = analyse(wet.subarray(first, first + rate / 3))
+  const background = analyse(bed.subarray(first, first + rate / 3))
+  assert.ok(front.rms > background.rms * 1.65)
+  assert.ok(front.rms > analyse(wetRight.subarray(first, first + rate / 3)).rms * 1.35)
+  let limited = 0
+  for (let i = first; i < first + rate / 3; ++i) if (Math.abs(wet[i]) > .72) ++limited
+  assert.ok(limited / (rate / 3) < .04)
 })
 
 test('simultaneous flashes stay bounded at common output rates', () => {

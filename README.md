@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Launch.mp4"><strong>Launch trailer with sound · 10 seconds</strong></a> ·
+  <a href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Lightning.mp4">Lightning film · 21 seconds</a> ·
   <a href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS.mp4">Valley film · 7 seconds</a> ·
   <a href="#weather-gallery">Weather gallery</a> ·
   <a href="#quick-start">Quick start</a> ·
@@ -25,7 +26,9 @@
 
 **[Play the storm front · 30 seconds live](https://maxliebscher.github.io/AllWeatherJS/?front)**. Turn on sound and watch the far slope. A gust moves through the crowns, the wind falls away, then slanting rain reaches the overlook. Listen for the delay between lightning and thunder. Switch to [Trail](https://maxliebscher.github.io/AllWeatherJS/?front&view=grove) or [Leaf](https://maxliebscher.github.io/AllWeatherJS/?front&view=leaf) to see the same passage under the canopy.
 
-<a href="https://maxliebscher.github.io/AllWeatherJS/?front"><img src="docs/media/strike.webp" width="100%" alt="A branching bolt lights the low clouds over the far slope as the first drops reach the overlook"></a>
+**[Watch the lightning film with sound](https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Lightning.mp4)** · Golden hour in time lapse, then two strikes in real time. Rendered in AllWeatherJS at 1080p60 with stereo thunder. Contains bright flashes. [Hold the closer strike in the demo](https://maxliebscher.github.io/AllWeatherJS/?front=17.113&time=17:46&paused).
+
+<a href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Lightning.mp4"><img src="docs/media/strike.webp" width="100%" alt="A fork of lightning emerges from the clouds and hits a forested slope through sheets of rain"></a>
 
 AllWeatherJS gives your scene one weather simulation. The same wind moves the clouds, carries the rain and stirs the trees. The sky supplies cloud shadows and a reflection you can sample on water. Your materials can follow the water left on leaves, clothes and soil as each dries at its own rate.
 
@@ -143,6 +146,12 @@ During teardown, stop the animation loop, dispose the precipitation and sky cont
 
 `allweatherjs/weather` and `allweatherjs/runoff` have no Three.js import. The `allweatherjs/sound` and `allweatherjs/precipitation` entry points can accept data from an existing simulation. The `allweatherjs/shadow-gpu` entry point is for native node materials.
 
+### Changes in 0.2.1
+
+- The optional `createLightning` controller now works with ordinary storms as well as a moving front. Read [`state.strike`](docs/weather.md#lighting-a-host-scene) to light a host scene. The leader, ground contact, returns and cloud afterglow share one event. Call [weather sound](docs/sound.md#connect-to-a-weather-simulation) from `onLightning` once for each strike.
+- The front's second contact is closer to the observer at the default origin. The seeded branch shapes, timing of the light pulses and synthesized thunder changed. Both contact times, the simulation clock, units, depth conventions, public exports and shader entry points are unchanged.
+- The demo's weather station shows solar time and wind speed. Its meter follows wind and precipitation until sound is enabled, then shows the audio spectrum. On touchscreens the keys, labels and immediate tap response share a single browser layer.
+
 ### Changes in 0.2.0
 
 - Start an optional passage with `weather.setStormFront(createStormFront({ seed: 2026 }))`. Sample wind and rain elsewhere with `weather.stormFront.sample(state.passage.elapsed, x, z, out)` while a front is active. The renderer-free exports are available from `allweatherjs/weather` and `allweatherjs/storm-front`. The latter also exports `stormFieldGLSL`, `stormBendGLSL` and `writeStormUniforms`.
@@ -155,7 +164,7 @@ During teardown, stop the animation loop, dispose the precipitation and sky cont
 - The root adds `createLeafRunoff`, `rainSkinGLSL` and `localAirGLSL`. The first two are also available from `allweatherjs/runoff` and `allweatherjs/rain-skin` respectively. The [example with a receiver](docs/precipitation.md#frame-a-close-shot) shows the frame order.
 - Existing precipitation calls keep their defaults and seeds. Opt in to a local volume, independent rain and snow budgets, metric drop sizes, a receiver, a ring filter and per-camera exposure or focus. Distances use metres and time uses seconds. The optional fourth argument to `update` affects rendering only.
 - Call `sky.invalidateHistory({ releaseTargets: true })` when retiring a scene that used the shared sky textures. Update the sky before sampling them again. The default call retains the allocations. Camera and depth conventions are unchanged.
-- The woodland, seasonal colour, local gusts outside a passage and glass controls belong to the demo. The demo uses a 60 Hz render cap and stops drawing on idle paused frames. Its precipitation percentages describe visual intensity and do not measure millimetres per hour.
+- The woodland, seasonal colour, local gusts outside a passage and glass controls belong to the demo. The demo caps rendering at 60 Hz and stops drawing on idle paused frames. Small touchscreens default to medium quality at 30 Hz and one drawing pixel per CSS pixel. Its precipitation percentages describe visual intensity and do not measure millimetres per hour.
 
 Use the [native WebGPU example](docs/webgpu.md#render-the-sky) for a node-material scene. The live demo tries WebGPU first on a secure origin, with WebGL 2 and floating-point colour buffers as a fallback. You can also try [WebGL 2](https://maxliebscher.github.io/AllWeatherJS/?renderer=webgl) or a [smaller cloud target](https://maxliebscher.github.io/AllWeatherJS/?quality=low).
 
