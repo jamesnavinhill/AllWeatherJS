@@ -9,6 +9,7 @@
     "url": "git+https://github.com/maxliebscher/AllWeatherJS.git"
   },
   "sideEffects": false,
+  "main": "./src/index.js",
   "exports": {
     ".": "./src/index.js",
     "./sound": "./src/sound.js",

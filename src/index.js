@@ -13,3 +13,4 @@ export {createLeafRunoff} from './runoff.js';
 export {localAirGLSL} from './local-air.js';
 export {rainSkinGLSL} from './rain-skin.js';
 export {skyReflection} from './clouds/reflection.js';
+export {syncWorldSignals} from './world-signals.js';
