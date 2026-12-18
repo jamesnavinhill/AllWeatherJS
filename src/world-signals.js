@@ -31,8 +31,71 @@ export function syncWorldSignals(weatherState, signals) {
   const windSpeed = firstFinite(weatherState.windSpeed, weatherState.speed);
   if (windSpeed !== undefined) signals.set('windSpeed', windSpeed);
 
+  const windDir = firstFinite(weatherState.windDir, weatherState.windDirection);
+  if (windDir !== undefined) signals.set('windDir', windDir);
+
   const temperatureC = firstFinite(weatherState.temperatureC, weatherState.temperature);
   if (temperatureC !== undefined) signals.set('temperatureC', temperatureC);
 
   return signals;
+}
+
+/**
+ * Create a FeldenEngine ModuleHost-compatible weather module that syncs
+ * AllWeatherJS weather state into `ctx.signals` each update tick.
+ *
+ * @param {object} [options]
+ * @param {string} [options.id='allweatherjs']
+ * @param {number} [options.priority=0]
+ * @param {number} [options.cadence=1]
+ * @param {(ctx?: object) => object} [options.createWeatherState]
+ */
+export function createWeatherModule({
+  id = 'allweatherjs',
+  priority = 0,
+  cadence = 1,
+  createWeatherState,
+} = {}) {
+  let state = null;
+
+  return {
+    id,
+    version: '1.0.0',
+    priority,
+    cadence,
+    writes: [
+      'rainIntensity',
+      'snowIntensity',
+      'snowDepth',
+      'wetness',
+      'windSpeed',
+      'windDir',
+      'temperatureC',
+    ],
+
+    init(ctx) {
+      state = typeof createWeatherState === 'function' ? createWeatherState(ctx) : null;
+    },
+
+    update(dt, ctx) {
+      if (!state && typeof createWeatherState === 'function') {
+        state = createWeatherState(ctx);
+      }
+      if (!state) return;
+      const snapshot =
+        typeof state.update === 'function'
+          ? (state.update(dt, ctx) ?? state.state ?? state)
+          : (state.state ?? state);
+      if (ctx?.signals) {
+        syncWorldSignals(snapshot, ctx.signals);
+      }
+    },
+
+    dispose() {
+      if (state && typeof state.dispose === 'function') {
+        state.dispose();
+      }
+      state = null;
+    },
+  };
 }
