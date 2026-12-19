@@ -1,4 +1,6 @@
 import {airSize} from '../weather/solar-air.js';
+import {earth} from '../weather/atmosphere.js';
+import {airFunctions} from './atmosphere.js';
 
 // Linear scene radiance. Only the main renderer applies exposure, the
 // filmic curve and colour space conversion, including on the HDR AO path.
@@ -11,33 +13,7 @@ export function sunlightInAir(target,warm,energy){
   const t=warm*warm*(3-2*warm);
   return target.setRGB(1,.907-.51*t,.765-.711*t).multiplyScalar((.35+.16*warm)*energy);
 }
-export const airLight=/*glsl*/`
-uniform vec3 airSun;
-uniform highp sampler3D daylightAir;
-vec3 clearAir(float h,float mu,float elevation){
-  const vec3 size=vec3(${airSize.view}.,${airSize.sun}.,${airSize.back}.);
-  float v=max(0.,h),s=clamp(elevation,-1.,1.);
-  float axis=inversesqrt(max(1.e-7,(1.-v*v)*(1.-s*s)));
-  float az=clamp((mu-h*s)*axis,-1.,1.);
-  float day=${airSize.below}.+${airSize.sun-airSize.below-1}.*sign(s)*sqrt(abs(s));
-  vec3 coord=vec3((size.x-1.)*sqrt(v),day,(size.z-1.)*sqrt(.5-.5*az));
-  vec3 l=texture(daylightAir,(coord+.5)/size).rgb;
-  vec3 single=l*l*l*${airSize.range};
-  // Scale the neutral solar spectrum to match the exposure of the scenes.
-  // A low-frequency fill stands in for diffuse sky and ground bounce.
-  float twilight=1.-smoothstep(.0,.32,s);
-  vec3 solar=mix(vec3(11.9,16.9,20.5),vec3(19.2,18.3,17.1),twilight);
-  float low=exp(-v*5.);
-  vec3 fill=mix(vec3(.016,.052,.109),vec3(.039,.069,.096),low);
-  vec3 afterglow=mix(vec3(.014,.032,.089),vec3(.105,.078,.099),low);
-  vec3 soft=mix(fill,afterglow,twilight)*smoothstep(-.139,.021,s);
-  // Preserve the chromatic change across the forward lobe without
-  // applying a second tone mapper to the scene.
-  vec3 air=single*solar;
-  float flare=dot(air,vec3(.23,.66,.11));
-  return (air/(1.+.85*flare)+soft)*vec3(.29,.475,.813);
-}
-float sunPower(){return (1.-night)*lightMix.x*(1.-.86*rainfall)*(1.-.62*snowfall);}
+const airHelpers=/*glsl*/`float sunPower(){return (1.-night)*lightMix.x*(1.-.86*rainfall)*(1.-.62*snowfall);}
 vec3 beamColour(){
   vec3 amber=airSun*vec3(1.,.649,.385);
   return mix(vec3(1.,.95,.86),mix(airSun,amber,sunset),.969);
@@ -61,7 +37,34 @@ float iceVeil(vec3 ray,float h){
   float folds=.42*bend.g+.32*threads.g+.26*ripples.r;
   return smoothstep(.504,.751,folds)*smoothstep(.338,.624,bend.g)*smoothstep(.02,.43,h);
 }
-vec3 skyLight(vec3 ray,float h,float mu,float pixelAngle){
+`;
+// Moon and ice veil, shared by both models of the clear sky.
+const highSky=/*glsl*/`  if(h>0.&&night>.01){
+    float lunar=dot(ray,moonDir);
+    float haloMoon=.22*pow(max(lunar,0.),148.)+.082*pow(max(lunar,0.),21.);
+    float disc=glint(lunar,.021,pixelAngle);
+    float albedo=0.;
+    if(disc>0.){
+      vec3 tangent=(ray-moonDir*lunar)/.021;
+      float nz=sqrt(max(0.,1.-dot(tangent,tangent)));
+      vec3 surface=tangent-nz*moonDir;
+      vec2 mare=cloudGrain(surface*.285,1.3);
+      albedo=(.68+.46*nz)*(.42+.64*smoothstep(.21,.62,mare.g)+.22*mare.r);
+    }
+    col+=lightMix.y*night*smoothstep(.015,.18,h)*(
+      vec3(.54,.69,.97)*haloMoon+vec3(1.,.964,.86)*disc*albedo*1.84);
+  }
+  if(h>.02){
+    float wisps=iceVeil(ray,h);
+    vec3 shine=mix(vec3(1.41,1.30,1.27),vec3(2.12,.85,.53),sunset);
+    shine=mix(shine,vec3(.024,.039,.079),night);
+    float strength=mix(.014,.054,smoothstep(.265,.64,cloud));
+    col=mix(col,shine,wisps*strength*(1.-.88*rain));
+  }
+  return col;
+}
+`;
+const clearVault=/*glsl*/`vec3 skyLight(vec3 ray,float h,float mu,float pixelAngle){
   float facing=max(0.,mu);
   float rain=smoothstep(.5,.96,cloud);
   float altitude=dot(solarDir,skyAxis);
@@ -88,33 +91,62 @@ vec3 skyLight(vec3 ray,float h,float mu,float pixelAngle){
   col+=smoothstep(-.016,.098,h)*pow(facing,36.)*lowSun*airborne*(1.-rain*.98)*airSun*vec3(.216,.128,.054);
   float halo=pow(facing,41.)*.027+pow(facing,286.)*.144+pow(facing,1484.)*1.04;
   col+=beamColour()*halo*(.72+sunset*.54)*sunPower();
-  if(h>0.&&night>.01){
-    float lunar=dot(ray,moonDir);
-    float haloMoon=.22*pow(max(lunar,0.),148.)+.082*pow(max(lunar,0.),21.);
-    float disc=glint(lunar,.021,pixelAngle);
-    float albedo=0.;
-    if(disc>0.){
-      vec3 tangent=(ray-moonDir*lunar)/.021;
-      float nz=sqrt(max(0.,1.-dot(tangent,tangent)));
-      vec3 surface=tangent-nz*moonDir;
-      vec2 mare=cloudGrain(surface*.285,1.3);
-      albedo=(.68+.46*nz)*(.42+.64*smoothstep(.21,.62,mare.g)+.22*mare.r);
-    }
-    col+=lightMix.y*night*smoothstep(.015,.18,h)*(
-      vec3(.54,.69,.97)*haloMoon+vec3(1.,.964,.86)*disc*albedo*1.84);
-  }
-  if(h>.02){
-    float wisps=iceVeil(ray,h);
-    vec3 shine=mix(vec3(1.41,1.30,1.27),vec3(2.12,.85,.53),sunset);
-    shine=mix(shine,vec3(.024,.039,.079),night);
-    float strength=mix(.014,.054,smoothstep(.265,.64,cloud));
-    col=mix(col,shine,wisps*strength*(1.-.88*rain));
-  }
-  return col;
+`+highSky;
+export const airLight=/*glsl*/`
+uniform vec3 airSun;
+uniform highp sampler3D daylightAir;
+vec3 clearAir(float h,float mu,float elevation){
+  const vec3 size=vec3(${airSize.view}.,${airSize.sun}.,${airSize.back}.);
+  float v=max(0.,h),s=clamp(elevation,-1.,1.);
+  float axis=inversesqrt(max(1.e-7,(1.-v*v)*(1.-s*s)));
+  float az=clamp((mu-h*s)*axis,-1.,1.);
+  float day=${airSize.below}.+${airSize.sun-airSize.below-1}.*sign(s)*sqrt(abs(s));
+  vec3 coord=vec3((size.x-1.)*sqrt(v),day,(size.z-1.)*sqrt(.5-.5*az));
+  vec3 l=texture(daylightAir,(coord+.5)/size).rgb;
+  vec3 single=l*l*l*${airSize.range};
+  // Scale the neutral solar spectrum to match the exposure of the scenes.
+  // A low-frequency fill stands in for diffuse sky and ground bounce.
+  float twilight=1.-smoothstep(.0,.32,s);
+  vec3 solar=mix(vec3(11.9,16.9,20.5),vec3(19.2,18.3,17.1),twilight);
+  float low=exp(-v*5.);
+  vec3 fill=mix(vec3(.016,.052,.109),vec3(.039,.069,.096),low);
+  vec3 afterglow=mix(vec3(.014,.032,.089),vec3(.105,.078,.099),low);
+  vec3 soft=mix(fill,afterglow,twilight)*smoothstep(-.139,.021,s);
+  // Preserve the chromatic change across the forward lobe without
+  // applying a second tone mapper to the scene.
+  vec3 air=single*solar;
+  float flare=dot(air,vec3(.23,.66,.11));
+  return (air/(1.+.85*flare)+soft)*vec3(.29,.475,.813);
 }
-`;
+`+airHelpers+clearVault;
 
-export const cloudLight=/*glsl*/`
+// The optional atmosphere replaces the vault, the dusk colours and the
+// horizon band with one integral. Overcast and night keep the host's light.
+export const atmosphereLight=/*glsl*/`
+uniform vec3 airSun;
+${airFunctions}`+airHelpers+/*glsl*/`
+vec3 skyLight(vec3 ray,float h,float mu,float pixelAngle){
+  float facing=max(0.,mu);
+  float rain=smoothstep(.5,.96,cloud);
+  float z=max(.0005,heightASL*.001);
+  float above=smoothstep(.5,1.2,z);
+  float s=dot(solarDir,skyAxis);
+  vec2 finish=airEnd(z,h);
+  vec3 col=airGlow(z,h,s,mu,0.,finish.x,32);
+  if(finish.y>.5){
+    // Bare ground of the planet, for views past the host's terrain.
+    float rise=(${earth.radius}.*s+finish.x*mu)/${earth.radius}.;
+    col+=airPass(z,h,finish.x)*airGain*vec3(.052,.06,.048)*
+      (airSunAt(0.,rise)*max(0.,rise)+3.14*airSoftAt(0.,rise));
+  }
+  col=airUnderDeck(col,rain*.85,above);
+  col=mix(col,horizonColor,rain*(1.-above)*(1.-smoothstep(-.062,.156,h)));
+  col+=vec3(.003,.0075,.026)*night;
+  float halo=pow(facing,286.)*.1+pow(facing,1484.)*1.04;
+  col+=beamColour()*halo*(1.-rain*.9)*(.72+sunset*.54)*sunPower()*smoothstep(-.02,.01,h);
+`+highSky;
+
+const makeCloudLight=twoLobes=>/*glsl*/`
 // Three orders of scattering. Transport through thick cloud cools to the
 // light from the sky. A much stronger forward lobe is confined to thin
 // sunward edges, allowing small bright gaps even under a dark front.
@@ -123,7 +155,10 @@ vec3 lightCloud(float depth,float localDensity,float h,float mu,float front,floa
   vec3 direct=beamColour();
   vec3 penetration=exp(-depth*vec3(1.06,.376,.098));
   float rim=pow(facing,11.)*.455+pow(facing,132.)*1.52+pow(facing,690.)*1.67;
-  float lobe=.74+.135*mu*mu+rim;
+  float lobe=.74+.135*mu*mu+rim;${twoLobes?`
+  // A second, backward lobe gives relief to clouds opposite the sun.
+  float behind=smoothstep(.2,-.8,mu);
+  lobe+=.5*max(0.,.91/pow(1.09+.6*mu,1.5)-1.);`:''}
   float scatter=dot(penetration,vec3(2.1*lobe,.59+.224*rim,.095));
   float softened=.78+.22*smoothstep(.0,.48,localDensity);
   float veil=(1.-ceiling)*(.24+.76*localDensity);
@@ -133,7 +168,8 @@ vec3 lightCloud(float depth,float localDensity,float h,float mu,float front,floa
   ambient=mix(ambient,ambient*vec3(.846,.965,1.061),sunset);
   float shadow=1.-.392*smoothstep(.15,.83,ceiling);
   vec3 glow=direct*mix(vec3(1.),vec3(1.13,.683,.31),sunset);
-  vec3 light=ambient*shadow*(1.-front*.24)+glow*scatter*sunGain*softened;
+  vec3 light=ambient*shadow*(1.-front*.24)+glow*scatter*sunGain*softened;${twoLobes?`
+  light*=1.-.28*behind;`:''}
   float lead=smoothstep(.57,.97,cloud);
   light*=1.-.43*lead;
   light*=mix(vec3(1.),vec3(.49,.64,.823),rainfall);
@@ -142,3 +178,5 @@ vec3 lightCloud(float depth,float localDensity,float h,float mu,float front,floa
   return mix(light,lunar,night);
 }
 `;
+export const cloudLight=makeCloudLight(false);
+export const atmosphereCloudLight=makeCloudLight(true);

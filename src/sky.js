@@ -1,6 +1,6 @@
 import {Vector2,Vector3,Vector4,Color} from 'three';
 import {writeStormUniforms} from './storm-front.js';
-import {prepareSky,checkFields} from './prepare.js';
+import {prepareSky,prepareAtmosphere,checkFields,checkAtmosphere} from './prepare.js';
 import {createVolumeSky} from './clouds/sky.js';
 export {shadowLookup,airShafts} from './clouds/sunbeams.js';
 
@@ -58,7 +58,7 @@ function transfer(u,s){
   u.discharge.value.set(hit?.returnStroke??0,hit?.impact??0,hit?.afterglow??0,hit?.age??0);
 }
 
-export async function createWeatherSky({scene,renderer,camera,quality='medium',fields}={}){
+export async function createWeatherSky({scene,renderer,camera,quality='medium',fields,atmosphere=false}={}){
   if(!scene?.isScene||!perspective(camera)||!(renderer?.isWebGLRenderer||renderer?.isWebGPURenderer)){
     throw new TypeError('Expected a Scene, PerspectiveCamera and a Three.js renderer');
   }
@@ -74,12 +74,15 @@ export async function createWeatherSky({scene,renderer,camera,quality='medium',f
   }
   fields??=await prepareSky();
   checkFields(fields);
-  let rig=createVolumeSky(scene,camera,renderer,skyInputs(),fields,backend);
+  const tables=atmosphere?atmosphere===true?await prepareAtmosphere():atmosphere:null;
+  if(tables)checkAtmosphere(tables);
+  let rig=createVolumeSky(scene,camera,renderer,skyInputs(),fields,backend,tables);
   let finalStats;
   return {
     sky:rig.sky,
     shadowUniforms:rig.shadow.uniforms,
     reflection:rig.reflection,
+    airUniforms:rig.air?.host??null,
     invalidateHistory(options){rig?.invalidateHistory(options?.releaseTargets===true)},
     stats(){return rig?rig.stats():finalStats},
     setCamera(next){

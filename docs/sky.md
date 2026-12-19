@@ -92,6 +92,27 @@ lit += sunWindow(cameraPosition, ray, d, forward);
 
 `cloudShadow` returns occlusion. Apply it to direct illumination. The map follows the camera and fades at its boundaries. `sunWindow` estimates forward scattering between the eye and the surface. The two functions share the light-space field. `weatherAir` expects linear light and a fog amount in [0, 1]. Choose the altitude of the low layer with the second argument to `airProfile`. For a CPU query use `transmission(profile, distance, y0, y1)`. Avoid applying two independent fog models to the same segment.
 
+## Atmosphere with multiple scattering
+
+This option is off by default. It replaces the clear sky, the horizon band and the air in front of clouds with one model. Sky and distant terrain then match at noon, at dusk and from a height of several kilometres.
+
+```js
+const sky = await createWeatherSky({ renderer, scene, camera, atmosphere: true })
+Object.assign(material.uniforms, sky.airUniforms)
+```
+
+```glsl
+// Include the exported airPerspective string.
+// viewPosition = (modelViewMatrix * vec4(position, 1.)).xyz
+vec3 lit = awAerial(surface, gl_FragCoord.xy / resolution, -viewPosition.z);
+```
+
+`awAerial` takes linear light, a screen position from the lower left and a depth along the view axis in metres. `vec4 awAir(vec2 screen, float depth)` returns the value itself: light scattered in since the camera as RGB in linear Rec. 709, and mean transmittance as alpha. The result is `surface * a + rgb`. Apply it first, then any local fog of your own. Use it instead of the clear part of `weatherAir`. Rain and fog are still separate: set `layers.y` to zero, subtract `.000015` from `layers.z`, then call `weatherAir` on the result. The volume reaches 120 km. Water and glass can read it at their own depth. Rays come from `projectionMatrixInverse` and `matrixWorld`, so call `sky.update` again after each sub-frame offset of the camera or projection when the result has to be exact. For a slow camera one update per frame can be enough: in one test with 16 exposures at 1080p the picture differed by at most 3 of 255 levels and took 28 instead of 180 ms. With node materials, use `createAirPerspective` from [`allweatherjs/air-gpu`](webgpu.md).
+
+Two static tables take 0.3 to 0.7 s to build, in a worker where available. To build them ahead of time, pass the result of `prepareAtmosphere()` as `atmosphere`. At 1920 × 1080 and high quality the option added 0.2 to 1.2 ms per fresh frame on an RTX 3080 Laptop GPU.
+
+`state.horizon` and the host's lights do not follow the new model. Below a closed deck the sky still uses `state.horizon`. One exposure, a function of solar elevation, scales the air. The sky stays a background, so clouds below the camera do not appear in front of terrain. Hills cast no shadow into the air, so a sun behind a ridge still brightens the air in front of it.
+
 ## Reflections
 
 Spread `sky.reflection` into a WebGL material's uniforms and include the exported `skyReflection` GLSL string. `weatherReflection(ray)` takes a unit reflected direction in **view space**. Compute it from a world ray using `mat3(viewMatrix)` for a rigid camera. The result is linear RGB. For example, blend it with the water body colour using a Fresnel term. The [demo water](../demo/valley.js) uses this helper.

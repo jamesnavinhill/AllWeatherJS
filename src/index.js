@@ -6,12 +6,13 @@ export {createDirectedStrikes} from './directed-strikes.js';
 export {createTornado} from './tornado.js';
 export {createMistBanks} from './mist.js';
 export {createSquall} from './squall.js';
-export {prepareSky} from './prepare.js';
+export {prepareSky,prepareAtmosphere} from './prepare.js';
 export {createWeatherSky,shadowLookup,airShafts} from './sky.js';
 export {createPrecipitation} from './precipitation.js';
 export {createWeatherSound} from './sound.js';
 
 export {createLeafRunoff} from './runoff.js';
+export {airPerspective} from './clouds/atmosphere.js';
 export {localAirGLSL} from './local-air.js';
 export {rainSkinGLSL} from './rain-skin.js';
 export {skyReflection} from './clouds/reflection.js';

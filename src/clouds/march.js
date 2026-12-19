@@ -1,5 +1,5 @@
 import {volumeUniforms,cloudShape} from './density.js';
-import {airLight,cloudLight,solarRadius} from './light.js';
+import {airLight,atmosphereLight,atmosphereCloudLight,cloudLight,solarRadius} from './light.js';
 import {shadowLookup,airShafts} from './sunbeams.js';
 import {rainVeil,soakedAir} from './curtain.js';
 
@@ -15,11 +15,21 @@ float groundLimit(float h){
   return h<-.00001?max(0.,heightASL)/-h:1.e7;
 }`;
 
+// The clouds read the air once, at their extinction-weighted mean distance.
+const cloudAir=/*glsl*/`if(trans<.997){
+    float eyeKm=max(.0005,heightASL*.001);
+    float cloudKm=.001*distanceSum/(1.-trans);
+    vec3 front=airGlow(eyeKm,h,dot(solarDir,skyAxis),sunCos,0.,cloudKm,10);
+    front=airUnderDeck(front,.85*smoothstep(.5,.96,cloud),smoothstep(.5,1.2,eyeKm));
+    colour=colour*airPass(eyeKm,h,cloudKm)+front*(1.-trans);
+  }
+  `;
+
 // A curved world can supply its own ground intersection and local axes.
 // Density, sunlight and the marching integrator stay identical.
 export function makeCloudTrace({
   volume=volumeUniforms,intersection=flatGround,shadow=shadowLookup,
-  curtain=rainVeil,column=soakedAir,beams=airShafts
+  curtain=rainVeil,column=soakedAir,beams=airShafts,atmosphere=false
 }={}){
   return /*glsl*/`
 precision highp float;
@@ -32,8 +42,8 @@ uniform float sampleBudget,bow;
 uniform vec4 discharge;
 ${volume}
 ${cloudShape}
-${airLight}
-${cloudLight}
+${atmosphere?atmosphereLight:airLight}
+${atmosphere?atmosphereCloudLight:cloudLight}
 ${curtain}
 ${shadow}
 ${column}
@@ -81,7 +91,7 @@ float sunlight(vec3 p,float h,float solarRise,float density){
 }
 vec4 trace(vec3 ray){
   float h=dot(skyAxis,ray),mu=dot(sunDir,ray),sunCos=dot(solarDir,ray);
-  if(mode==0&&h<-.075&&heightASL<baseHeight-90.)return vec4(horizonColor,12000.);
+  ${atmosphere?'':'if(mode==0&&h<-.075&&heightASL<baseHeight-90.)return vec4(horizonColor,12000.);'}
   vec2 bounds=cloudRange(heightASL,h,groundLimit(h));
   float halfPixel=pixelSize.y*tanFov*1.4;
   vec3 sky=skyLight(ray,h,sunCos,halfPixel);
@@ -125,7 +135,7 @@ vec4 trace(vec3 ray){
           radiance*=mix(vec3(1.),vec3(.3,.36,.45),min(1.,vortexShade(p.xz))*(1.-smoothstep(.2,.8,y)));
         }
         if(charge>0.)radiance+=lightDischarge(p,density,y);
-        float air=exp(-distance*(.000059+.000086*front+.00112*haze+.000056*(1.-smoothstep(.023,.16,h))));
+        float air=exp(-distance*(${atmosphere?'.000086*front+.00112*haze':'.000059+.000086*front+.00112*haze+.000056*(1.-smoothstep(.023,.16,h))'}));
         radiance=mix(horizonColor*vec3(.58,.68,.87),radiance,air);
         colour+=trans*mass*radiance;
         distanceSum+=trans*mass*distance;
@@ -134,13 +144,13 @@ vec4 trace(vec3 ray){
       distance+=stepSize;
     }
   }
-  colour+=sky*trans;
+  ${atmosphere?cloudAir:''}colour+=sky*trans;
   float disk=glint(sunCos,${solarRadius},max(.00053,halfPixel));
   vec3 core=mix(beamColour(),vec3(1.,.945,.755),.53);
   colour+=core*disk*sunPower()*21.*trans*smoothstep(.011,.09,trans);
   colour=showerLight(colour,ray,h,sunCos,bounds.x,trans);
   if(heightASL<baseHeight&&span>0.)colour+=sunWindow(origin,ray,bounds.x,mu);
-  float aerial=(1.-smoothstep(-.046,.044,h))*(1.-smoothstep(baseHeight-90.,baseHeight,heightASL));
+  float aerial=(1.-smoothstep(-.046,.044,h))*(1.-smoothstep(baseHeight-90.,baseHeight,heightASL))${atmosphere?'*smoothstep(.5,.96,cloud)':''};
   // The storm is viewed through the same low, wet valley as the distant
   // terrain. Integrate two exponential layers up to open sky. At grazing
   // angles the curvature of the atmosphere limits the effective path.

@@ -22,7 +22,8 @@
     "./runoff": "./src/runoff.js",
     "./rain-skin": "./src/rain-skin.js",
     "./weather": "./src/weather.js",
-    "./shadow-gpu": "./src/gpu/shadow.js"
+    "./shadow-gpu": "./src/gpu/shadow.js",
+    "./air-gpu": "./src/gpu/air.js"
   },
   "files": [
     "src",
