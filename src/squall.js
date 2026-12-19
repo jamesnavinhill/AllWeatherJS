@@ -64,7 +64,7 @@ vec4 fallingParticle(vec4 seed,vec2 uv){
   float mass=fract(phase*.83);
   float drag=mix(.47+.25*n,.77+.22*n,cold);
   float speed=mix(6.6+3.46*mass,.54+1.32*mass,cold);
-  bool mist=mass<.013&&!leaf;
+  bool mist=mass<.009&&!leaf;
   if(mist){speed=.37+n;drag=.42+.17*n;}
   bool petal=leaf&&storm.w<0.;
   if(leaf){speed=petal?.21+mass*.46:.42+mass*1.52;drag=.37+.38*n;}
@@ -102,10 +102,13 @@ vec4 fallingParticle(vec4 seed,vec2 uv){
   vec3 x=vec3(0.);
   vec3 y=vec3(0.);
   if(mist){
-    float size=r*(.115+.178*n);
-    x=across*size+upward*(.19*curl*size);
-    y=upward*size*(.15+.37*n);
-    alpha=fade*gust*(.049+.096*n);
+    // Wide, thin sheets. Near the lens a single one would read as a card.
+    float size=r*(.27+.3*n);
+    x=across*size+upward*(.16*curl*size);
+    y=upward*size*(.3+.26*n);
+    alpha=fade*gust*(.03+.05*n)*smoothstep(.12*r,.42*r,z);
+    // Sheets that would cut through the ground below the viewer fade out.
+    alpha*=smoothstep(-.24*r,-.08*r,local.y-.5*length(y));
   }else if(leaf){
     float angle=phase+1.88*t+1.34*curl;
     float size=(.055+.066*n)*(1.+.21*curl)*(petal?.46:1.);
@@ -135,7 +138,10 @@ vec4 fallingParticle(vec4 seed,vec2 uv){
   float sheet=.76+.62*sin(tide+1.04*curl);
   float weight=mix(.73+.27*sheet,sheet,gust);
   vec3 position=centre+x*(uv.x-.5)+y*(uv.y-.5);
-  return vec4(position,alpha*weight+(mist?2.:0.));
+  // The integer part carries a shape number for the erosion in paintAir().
+  // An offset keeps interpolation away from the step to the next number.
+  if(mist)return vec4(position,10.+floor(fract(n*91.7)*200.)+.05+clamp(alpha*weight,0.,.9));
+  return vec4(position,alpha*weight);
 }
 // Keep the two early-out paths in separate functions. This also avoids
 // an uninitialized position warning from the D3D11 shader compiler.
@@ -148,17 +154,37 @@ vec4 positionInAir(vec4 seed,vec2 uv,float particle){
 `;
 const sprayColour=/*glsl*/`
 uniform vec4 radiance;
+float mistHash(vec2 p){
+  vec3 q=fract(vec3(p.x,p.y,p.x)*.1031);
+  q+=dot(q,q.yzx+33.33);
+  return fract((q.x+q.y)*q.z);
+}
+float mistNoise(vec2 p){
+  vec2 i=floor(p);
+  vec2 f=fract(p);
+  f=f*f*(3.-2.*f);
+  return mix(mix(mistHash(i),mistHash(i+vec2(1.,0.)),f.x),
+    mix(mistHash(i+vec2(0.,1.)),mistHash(i+vec2(1.,1.)),f.x),f.y);
+}
+// Torn vapour. Noise bends and erodes the sheet, so no outline remains.
+float mistShape(vec2 p,float shape){
+  vec2 q=p*vec2(1.7,1.15)+vec2(shape*7.13,shape*3.71);
+  float bend=mistNoise(q*.9);
+  float body=.54*mistNoise(q*1.3+bend*1.6)+.29*mistNoise(q*2.9-bend*1.1)+.17*mistNoise(q*6.1+bend);
+  float edge=max(0.,1.-dot(p,p));
+  return edge*edge*smoothstep(.3,.82,body+.16*edge);
+}
 vec4 paintAir(vec2 coord,float alpha){
   vec2 p=coord*2.-1.;
   float a=abs(alpha);
   vec3 col=radiance.rgb;
-  if(alpha>=2.99){
+  if(alpha>=9.5){
+    a=max(0.,fract(alpha)-.05)*mistShape(p,floor(alpha)-10.);
+    col*=vec3(.69,.78,.88);
+  }else if(alpha>=2.99){
     a=max(0.,alpha-3.)*exp(-2.01*dot(p,p))
       *(1.-smoothstep(.72,1.,dot(p,p)));
     col*=vec3(.78,.86,.92);
-  }else if(alpha>=1.99){
-    a=max(0.,alpha-2.)*exp(-3.76*dot(p,p));
-    col*=vec3(.69,.78,.88);
   }else if(alpha<0.){
     float size=1.-abs(p.y);
     float lobe=.73+.18*cos(p.y*11.+p.x);
