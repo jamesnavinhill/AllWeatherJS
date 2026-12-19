@@ -137,6 +137,7 @@ During teardown, stop the animation loop, dispose the precipitation and sky cont
 | --- | --- |
 | [Weather](docs/weather.md) | Solar time, seasons, wind, seeded forecasts, localized rain, wetting and drying, lightning events |
 | [Storm front](docs/weather.md#moving-storm-front) | A sampleable moving front, wind-driven crowns, lightning geometry, airborne particles and mist |
+| [Directed strikes](docs/directed-strikes.md) | Scripted lightning between chosen points, with light data for the host scene |
 | [Sky and air](docs/sky.md) | Volumetric clouds, twilight, moonlight, shadow projection, finite-path fog and sky reflections |
 | [WebGPU](docs/webgpu.md) | Native renderer setup, TSL cloud shadows, camera rigs, render targets and backend checks |
 | [Rain and snow](docs/precipitation.md) | Camera-relative particles, roof interception, ground impacts and quality budgets |
@@ -145,6 +146,10 @@ During teardown, stop the animation loop, dispose the precipitation and sky cont
 | [Research notes](docs/research.md) | Equations, approximations, references and limitations |
 
 `allweatherjs/weather` and `allweatherjs/runoff` have no Three.js import. The `allweatherjs/sound` and `allweatherjs/precipitation` entry points can accept data from an existing simulation. The `allweatherjs/shadow-gpu` entry point is for native node materials.
+
+### Unreleased
+
+- `createDirectedStrikes` places single heavy strikes at chosen times and positions and reports their light to the host. `createStrikeTimeline` supplies the same data without Three.js. Existing lightning and storm fronts are unchanged. See the [guide](docs/directed-strikes.md).
 
 ### Changes in 0.2.1
 

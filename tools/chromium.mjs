@@ -4,8 +4,8 @@ import { join } from 'node:path'
 
 // The Windows headless shell can expose navigator.gpu without an adapter.
 // Full Chromium provides D3D12. Chrome also ships Dawn's SwiftShader backend.
-export function launchChromium({ gpu = true, software = false } = {}) {
-  const args = []
+export function launchChromium({ gpu = true, software = false, args: extra = [] } = {}) {
+  const args = [...extra]
   let channel = process.env.PLAYWRIGHT_CHANNEL
   if (gpu) {
     args.push('--enable-unsafe-webgpu')

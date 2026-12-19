@@ -5,6 +5,7 @@ import {illuminate} from './weather/solar.js';
 import {lightning} from './weather/lightning.js';
 
 export {createStormFront} from './storm-front.js';
+export {createStrikeTimeline} from './weather/strikes.js';
 export {sunPosition} from './weather/solar.js';
 export {nextWeather} from './weather/forecast.js';
 
