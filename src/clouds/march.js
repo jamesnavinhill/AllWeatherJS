@@ -120,6 +120,10 @@ vec4 trace(vec3 ray){
           float heavy=belly*smoothstep(.13,2.1,lightDepth+.71*ceiling);
           radiance*=mix(vec3(1.),vec3(.39,.5,.68),heavy);
         }
+        if(vortexDisc.w>0.){
+          // The thick turning deck lets less light through its base.
+          radiance*=mix(vec3(1.),vec3(.3,.36,.45),min(1.,vortexShade(p.xz))*(1.-smoothstep(.2,.8,y)));
+        }
         if(charge>0.)radiance+=lightDischarge(p,density,y);
         float air=exp(-distance*(.000059+.000086*front+.00112*haze+.000056*(1.-smoothstep(.023,.16,h))));
         radiance=mix(horizonColor*vec3(.58,.68,.87),radiance,air);

@@ -151,7 +151,7 @@ During teardown, stop the animation loop, dispose the precipitation and sky cont
 ### Unreleased
 
 - `createDirectedStrikes` places single heavy strikes at chosen times and positions and reports their light to the host. `createStrikeTimeline` supplies the same data without Three.js. Existing lightning and storm fronts are unchanged. See the [guide](docs/directed-strikes.md).
-- `createTornado` draws a tornado on a scripted track. `createVortex` supplies its wind field without Three.js. See the [guide](docs/tornado.md).
+- `createTornado` draws a tornado on a scripted track. The sky turns and darkens its clouds around it through `state.vortex`. `createVortex` supplies the wind field without Three.js. See the [guide](docs/tornado.md).
 
 ### Changes in 0.2.1
 

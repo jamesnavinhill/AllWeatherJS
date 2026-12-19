@@ -23,6 +23,7 @@ uniform vec2 lightMix;
 uniform vec3 horizonColor;
 uniform float heightASL,cloud,night,haze,sunset,clearDay,rainfall,snowfall,clock;
 uniform float rainFront,airSpeed;
+uniform vec4 vortexDisc,vortexTurn;
 const vec3 fieldBias=vec3(${fieldOffset});
 const float airRadius=${radius.toFixed(5)},baseHeight=${cloudBase}.0,layerDepth=${cloudDepth}.0;
 const float topHeight=baseHeight+layerDepth;
@@ -75,7 +76,7 @@ export const volumeUniforms=volumeForRadius(airRadius);
 export const cloudShape=/*glsl*/`
 // The top billows drift across the column faster than the nearly flat
 // condensation base. Low and high frequency erosion advance independently.
-float cloudDensity(vec3 p,float h,float level,bool fine){
+float cloudVolume(vec3 p,float h,float level,bool fine,float swell){
   if(h<0.||h>1.)return 0.;
   float front=smoothstep(.42,.95,cloud);
   vec3 advected=p+flow+fieldBias;
@@ -126,6 +127,7 @@ float cloudDensity(vec3 p,float h,float level,bool fine){
   stratus+=front*(water-.5)*.136;
   mass=max(mass,stratus-.296*(1.-front));
   mass-=.98*(1.-smoothstep(.0,.31,cloud));
+  mass+=swell;base+=.3*swell;
   if(stormTiming.y>0.){
     // A cold outflow rolls under the growing towers. The anvil extends
     // ahead of the rain. Use the same volume for view and light rays.
@@ -172,5 +174,50 @@ float cloudDensity(vec3 p,float h,float level,bool fine){
   }
   float body=smoothstep(-.02,.177,mass);
   return body*smoothstep(-.033,.088,base)*(1.-smoothstep(.9,1.,h));
+}
+vec3 aroundVortex(vec3 p,vec2 rel,float angle){
+  float c=cos(angle);
+  float s=sin(angle);
+  return vec3(vortexDisc.x+rel.x*c-rel.y*s,p.y,vortexDisc.y+rel.x*s+rel.y*c);
+}
+// Two inflow arms, strongest between the core and the rim.
+float vortexArms(vec2 rel,float far){
+  // sin(2 angle + turn) without atan, whose two-argument form WGSL lacks.
+  float turn=9.*far+2.*vortexTurn.x*vortexTurn.y;
+  vec2 unit=rel/max(1.,length(rel));
+  float twice=2.*unit.x*unit.y*cos(turn)+(unit.x*unit.x-unit.y*unit.y)*sin(turn);
+  return twice*smoothstep(.04,.2,far);
+}
+float vortexShade(vec2 spot){
+  vec2 rel=spot-vortexDisc.xy;
+  float far=length(rel)/vortexDisc.z;
+  if(far>=1.)return 0.;
+  return vortexDisc.w*(1.-far*far)*(.8+.35*vortexArms(rel,far));
+}
+// vortexDisc = centre.xz, radius, weight. vortexTurn = seconds, rate.
+// The deck turns faster towards the centre. Two copies take turns and start
+// over while hidden, so the spiral never winds up without limit.
+float cloudDensity(vec3 p,float h,float level,bool fine){
+  if(vortexDisc.w<=0.)return cloudVolume(p,h,level,fine,0.);
+  vec2 rel=p.xz-vortexDisc.xy;
+  float far=length(rel)/vortexDisc.z;
+  if(far>=1.)return cloudVolume(p,h,level,fine,0.);
+  float fall=(1.-far*far)*(1.-far*far);
+  float swell=vortexDisc.w*fall*(.24+.2*vortexArms(rel,far));
+  float period=44.;
+  float beat=vortexTurn.x/period;
+  float first=fract(beat);
+  float second=fract(beat+.5);
+  float share=smoothstep(0.,1.,1.-abs(2.*first-1.));
+  float rate=vortexTurn.y*period*fall;
+  float coil=1.5*fall;
+  float sum=0.;
+  if(share>.01){
+    sum+=share*cloudVolume(aroundVortex(p,rel,vortexDisc.w*(coil+(first-.5)*rate)),h,level,fine,swell);
+  }
+  if(share<.99){
+    sum+=(1.-share)*cloudVolume(aroundVortex(p,rel,vortexDisc.w*(coil+(second-.5)*rate)),h,level,fine,swell);
+  }
+  return sum;
 }
 `;

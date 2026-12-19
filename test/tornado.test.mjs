@@ -91,7 +91,7 @@ test('covers the storm in view, works inside it and releases its meshes', async 
   camera.lookAt(20, 80, -470)
   tornado.setTime(12)
   tornado.update(camera)
-  const [cloud, pieces, caster] = tornado.group.children
+  const [cloud, pieces, caster, veil] = tornado.group.children
   // The shadow hull follows the axis from the cloud base to the ground.
   assert.ok(caster.castShadow && caster.visible && !caster.material.colorWrite)
   caster.geometry.computeBoundingBox()
@@ -110,12 +110,17 @@ test('covers the storm in view, works inside it and releases its meshes', async 
       Math.abs(hit.dot(u.planeY.value) / u.planeY.value.lengthSq()) <= 1
   }
   assert.ok(inside(new Vector3(20, .1, -470)) && inside(new Vector3(-70, 330, -500)))
+  assert.ok(veil.castShadow && veil.visible && veil.material.alphaTest < .5)
   camera.position.set(22, 3, -470)
   tornado.update(camera)
   assert.ok(u.planeCentre.value.distanceTo(camera.position) < 1)
   const state = { windX: 1, windZ: 2, rain: .4 }, out = tornado.applyTo(state, { x: 60, y: 2, z: -470 })
   assert.deepEqual(state, { windX: 1, windZ: 2, rain: .4 })
   assert.ok(out.rain === .4 && Math.hypot(out.windX, out.windZ) > 20)
+  const turning = tornado.applyTo(state, null, {})
+  assert.equal(turning.windX, 1, 'without a position the wind stays as it is')
+  assert.ok(turning.vortex.weight === 1 && turning.vortex.radius > 500 && turning.vortex.time === 12)
+  assert.equal(state.vortex, undefined)
   tornado.dispose()
   tornado.dispose()
   assert.equal(scene.children.length, 0)
@@ -136,6 +141,7 @@ test('the shader avoids what the WGSL translation gets wrong', () => {
   const glsl = source.match(/const volume = \/\* glsl \*\/`([\s\S]*?)`/)[1]
   // The r185 encoder drops the parentheses of a negated group.
   assert.doesNotMatch(glsl, /[(,=*/]\s*-\(/)
+  assert.doesNotMatch(readFileSync(new URL('../src/clouds/density.js', import.meta.url), 'utf8'), /\batan\(/)
   // Reserved in WGSL but valid in GLSL.
   assert.doesNotMatch(glsl, /\b(?:float|int|vec[234])\s+(?:target|from|ref|move|self|type|use|with|module|match|resource)\b/)
 })

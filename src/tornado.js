@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, Color, Data3DTexture, DoubleSide, DynamicDrawUsage, Euler, Group, InstancedBufferAttribute,
+  BoxGeometry, Color, Data3DTexture, DataTexture, DoubleSide, DynamicDrawUsage, Euler, Group, InstancedBufferAttribute,
   CylinderGeometry, InstancedMesh, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   PlaneGeometry, Quaternion,
   RepeatWrapping, RGFormat, ShaderMaterial, UnsignedByteType, Vector3, Vector4
@@ -119,6 +119,9 @@ vec4 march(vec2 screen){
     float gap=r-edge;
     // Vary the approach per pixel, or the first samples line up in bands.
     float stride=max(fine,gap*.55)*(.7+.3*grain);
+    // Short steps and finer grain close to the lens.
+    float close=clamp(1.-t/(form.y*3.),0.,1.);
+    float pace=fine*(1.-.8*close);
     if(gap<0.){
       float q=max(.2,r/axis.z);
       float rate=form.x/axis.z*1.4142*(1.-.22*min(1.,s))/sqrt(1.+q*q*q*q);
@@ -144,6 +147,14 @@ vec4 march(vec2 screen){
       }
       float hollow=1.;
       if(within>0.){hollow=mix(1.,smoothstep(.5,.95,r/max(1.,axis.w)+.5*(ragged-.5)),within);}
+      if(close>0.&&dust+cloud>0.){
+        float a=rate*(foot.w-floor(foot.w/60.)*60.);
+        vec2 turned=vec2(rel.x*cos(a)-rel.y*sin(a),rel.x*sin(a)+rel.y*cos(a));
+        vec2 grit=textureLod(noiseMap,vec3(turned.x,h*.8-foot.w*1.7,turned.y)*look.x*2.6+ragged*.5,0.).rg;
+        float gust=smoothstep(.36,.64,grit.x*.55+grit.y*.45);
+        dust*=mix(1.,.05+2.3*gust,close);
+        ragged=mix(ragged,ragged*(.3+1.35*gust),close);
+      }
       float kc=cloud*.075*look.y*hollow;
       float kd=dust*.085*look.y*hollow;
       float k=kc+kd;
@@ -169,14 +180,14 @@ vec4 march(vec2 screen){
         }
         vec3 bright=sunRadiance*direct*phaseGain+spark;
         vec3 white=ambient+bright*.8;
-        vec3 earth=dustColour*(ambient*2.2+bright);
+        vec3 earth=dustColour*(ambient*3.+bright);
         vec3 col=(white*kc+earth*kd)/k;
-        float take=1.-exp(-k*fine);
+        float take=1.-exp(-k*pace);
         light+=col*(clear*take);
         reach+=clear*take*t;
         clear*=1.-take;
       }
-      stride=fine;
+      stride=pace;
     }
     t+=stride;
   }
@@ -222,6 +233,24 @@ const glMaterial = uniforms => new ShaderMaterial({
       #include <colorspace_fragment>
     }`
 })
+
+// Coverage of the dust sheet: full at the ground, torn and thinning above.
+function dustMask(noise) {
+  const width = 576, height = 96, data = new Uint8Array(4 * width * height), n = volumeWidth
+  for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i += 4) {
+    const at = (u, v, w) => noise[2 * (u % n + n * (v % n) + n * n * w)]
+    // Fine grain becomes partial shade once the shadow map is filtered.
+    const grain = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453
+    const v = (at(x / 6 | 0, y / 3 | 0, 11) * .6 + at(x / 3 | 0, y, 47) * .4) / 255 * 1.2 - .5 + .6 * (grain - Math.floor(grain))
+    data[i] = data[i + 1] = data[i + 2] = 255 * Math.min(1, Math.max(0, v + .5 - .95 * y / height))
+    data[i + 3] = 255
+  }
+  const map = new DataTexture(data, width, height)
+  map.wrapS = RepeatWrapping
+  map.minFilter = map.magFilter = LinearFilter
+  map.needsUpdate = true
+  return map
+}
 
 /** A tornado on a scripted track. The host sets the time and owns the lights. */
 export async function createTornado({
@@ -269,14 +298,22 @@ export async function createTornado({
   pieces.instanceMatrix.setUsage(DynamicDrawUsage)
   pieces.instanceColor = new InstancedBufferAttribute(new Float32Array(room * 3), 3).setUsage(DynamicDrawUsage)
   // Draws nothing itself. It puts the funnel into the host's shadow maps.
-  const sides = 24, rings = 28
+  const sides = 72, rings = 28
   const caster = new Mesh(new CylinderGeometry(1, 1, 1, sides, rings, true),
     new MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: DoubleSide }))
   caster.name = 'Funnel shadow'
   caster.castShadow = true
   caster.matrixAutoUpdate = false
   const hull = caster.geometry.attributes.position.setUsage(DynamicDrawUsage)
-  for (const mesh of [cloud, pieces, caster]) {
+  // Torn sheets stand in for the dust in the shadow maps.
+  const tears = dustMask(fields.noise)
+  const veil = new Mesh(new CylinderGeometry(1, 1, 1, sides, 6, true),
+    new MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: DoubleSide, alphaMap: tears, alphaTest: .5 }))
+  veil.name = 'Dust shadow'
+  veil.castShadow = true
+  veil.matrixAutoUpdate = false
+  const sheet = veil.geometry.attributes.position.setUsage(DynamicDrawUsage)
+  for (const mesh of [cloud, pieces, caster, veil]) {
     mesh.frustumCulled = mesh.visible = false
     mesh.raycast = () => {}
     group.add(mesh)
@@ -383,13 +420,28 @@ export async function createTornado({
     caster.matrix.copy(inverse)
     const top = now.cloudBase - now.y
     for (let j = 0, i = 0; j <= rings; j++) {
-      const h = top + (now.tip - top) * j / rings, c = column(now, h, ring)
+      // Rings gather near the top, where the funnel flares.
+      const h = top + (now.tip - top) * (j / rings) ** 2, c = column(now, h, ring)
       for (let k = 0; k <= sides; k++, i++) {
         const a = k / sides * 2 * Math.PI
         hull.setXYZ(i, c.x + c.funnel * Math.cos(a), now.y + h, c.z + c.funnel * Math.sin(a))
       }
     }
     hull.needsUpdate = true
+    veil.visible = now.dust > .02
+    if (!veil.visible) return
+    veil.matrix.copy(inverse)
+    veil.material.alphaTest = 1 - .62 * now.dust
+    tears.offset.x = now.wind / now.radius * .6 * now.time / (2 * Math.PI) % 1
+    const high = now.radius * (1.5 + 1.1 * now.dust)
+    for (let j = 0, i = 0; j <= 6; j++) {
+      const h = high * (1 - j / 6), c = column(now, h, ring), r = now.radius * 1.15 + .62 * h
+      for (let k = 0; k <= sides; k++, i++) {
+        const a = k / sides * 2 * Math.PI
+        sheet.setXYZ(i, c.x + r * Math.cos(a), now.y + h, c.z + r * Math.sin(a))
+      }
+    }
+    sheet.needsUpdate = true
   }
 
   /** Pose and light the storm for this camera. Call before every render. */
@@ -404,9 +456,14 @@ export async function createTornado({
     cast()
   }
 
-  /** Copy a weather state with the storm's wind added at one position. */
+  /** Copy a weather state and add the turning deck. With a position, also add
+   * the storm's wind there. */
   function applyTo(state, position, out = {}) {
     Object.assign(out, state)
+    const top = column(now, now.cloudBase - now.y, ring)
+    out.vortex = { x: top.x, z: top.z, radius: now.radius * 22, time: now.time, rate: .06,
+      weight: Math.min(1, Math.max(0, (now.wind - 8) / 36)) }
+    if (!position) return out
     const w = windAt(now, position.x, position.y ?? now.y + 2, position.z, air3)
     out.windX = (state.windX ?? 0) + w.x
     out.windZ = (state.windZ ?? 0) + w.z
@@ -420,8 +477,11 @@ export async function createTornado({
     cloud.geometry.dispose()
     material.dispose()
     noise.dispose()
-    caster.geometry.dispose()
-    caster.material.dispose()
+    for (const mesh of [caster, veil]) {
+      mesh.geometry.dispose()
+      mesh.material.dispose()
+    }
+    tears.dispose()
     pieces.geometry.dispose()
     pieces.material.dispose()
     pieces.dispose()

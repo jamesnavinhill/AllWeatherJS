@@ -14,7 +14,7 @@ renderer.toneMapping=T.ACESFilmicToneMapping
 renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFSoftShadowMap
 document.body.prepend(renderer.domElement)
-const scene=new T.Scene(),camera=new T.PerspectiveCamera(46,width/height,.2,12000)
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(62,width/height,.2,12000)
 
 let dice=23
 const random=()=>(dice=dice*16807%2147483647)/2147483647
@@ -119,16 +119,16 @@ const scale=Math.min(2,Math.max(1,Number(query.get('scale')??2)))
 const film=new T.WebGLRenderTarget(Math.round(width*scale),Math.round(height*scale),{type:T.HalfFloatType})
 const screen=new T.Scene(),flat=new T.OrthographicCamera(-1,1,1,-1,0,1)
 screen.add(new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicMaterial({map:film.texture,depthTest:false,depthWrite:false})))
-const lit={},local={}
+const lit={},local={},turning={}
 
 export function render(seconds){
   const u=seconds/12
   camera.position.set(6-10*u,3.1+.5*u,30-16*u)
-  camera.lookAt(34-38*u,78,-430)
+  camera.lookAt(34-38*u,120,-430)
   camera.updateMatrixWorld()
   strikes.setTime(seconds)
   tornado.setTime(seconds)
-  const state=strikes.applyTo(weatherAt(seconds),lit)
+  const state=tornado.applyTo(strikes.applyTo(weatherAt(seconds),lit),null,turning)
   const h=state.horizon,light=strikes.lights[0]
   sun.target.position.set(0,0,-150)
   sun.position.set(state.sun.x,Math.max(.05,state.sun.y),state.sun.z).multiplyScalar(2400).add(sun.target.position)

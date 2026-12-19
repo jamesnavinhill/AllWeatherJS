@@ -55,7 +55,7 @@ export function createCloudShadow(uniforms,{makePass,target:makeTarget}){
   const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
   const across=new T.Vector3(),vertical=new T.Vector3(),centre=new T.Vector3();
   const sun=new T.Vector3(),lastFlow=new T.Vector3();
-  const timing=new T.Vector4(0,0,0,0),axis=new T.Vector4(0,0,0,0);
+  const timing=new T.Vector4(0,0,0,0),axis=new T.Vector4(0,0,0,0),disc=new T.Vector4(0,0,0,0);
   const shared={
     cloudShadeMap:{value:target.texture},
     cloudAxisU:{value:new T.Vector3()},cloudAxisV:{value:new T.Vector3()},
@@ -87,12 +87,15 @@ export function createCloudShadow(uniforms,{makePass,target:makeTarget}){
         shared.cloudAir.value.multiplyScalar(1+1.9*opening);
       }
       if(writes&&target.width===size&&previousNoise===uniforms.cloudNoise.value&&previousWeather===uniforms.weatherFieldMap.value&&
+        (!uniforms.vortexDisc||Math.hypot(disc.x-uniforms.vortexDisc.value.x,disc.y-uniforms.vortexDisc.value.y,disc.z-uniforms.vortexDisc.value.z)<6&&
+          Math.abs(disc.w-uniforms.vortexDisc.value.w)<.02)&&
         (!uniforms.stormTiming||timing.equals(uniforms.stormTiming.value)&&axis.equals(uniforms.stormAxis.value))&&
         Math.abs(rainFront.value-lastFront)<.009&&
         Math.abs(cloud.value-cover)<.006&&Math.abs(lastSnow-snowfall.value)<.02&&Math.abs(lastSunset-warm)<.009&&
         sun.distanceToSquared(sunDir.value)<.000003&&lastFlow.distanceToSquared(flow.value)<.52&&
         centre.distanceToSquared(origin.value)<.56&&Math.abs(clock.value-lastTime)<.185)return;
       lastSunset=warm;
+      if(uniforms.vortexDisc)disc.copy(uniforms.vortexDisc.value);
       if(uniforms.stormTiming){timing.copy(uniforms.stormTiming.value);axis.copy(uniforms.stormAxis.value)}
       centre.copy(origin.value);
       sun.copy(sunDir.value);

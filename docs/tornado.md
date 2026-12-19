@@ -16,12 +16,13 @@ const tornado = await createTornado({
   ]
 })
 
-const local = {}
+const turning = {}, local = {}
 function draw(seconds) {
   tornado.setTime(seconds)
-  sky.update(state)
-  squall.update(camera, tornado.applyTo(state, camera.position, local), null, 'high')
-  tornado.update(camera, state, { height, air: scene.fog })  // before every render
+  const storm = tornado.applyTo(state, null, turning)         // turns the cloud deck
+  sky.update(storm)
+  squall.update(camera, tornado.applyTo(storm, camera.position, local), null, 'high')
+  tornado.update(camera, storm, { height, air: scene.fog })  // before every render
   renderer.render(scene, camera)
 }
 ```
@@ -58,18 +59,22 @@ Dust and debris start at 24 m/s and are complete at 58 m/s.
 | `setTime(seconds)` | Evaluate the storm. Returns the reused `state` with `x`, `y`, `z`, `wind`, `radius`, `moisture`, `dust` and `tip` |
 | `update(camera, state, { height = 1080, air })` | Draw for this camera. `state` is a weather state: sun, horizon colour and `strike` light the storm. `air` is an optional `FogExp2` |
 | `wind(x, y, z, out)` | Air velocity in m/s at a point, with `pressure` in Pa relative to the surroundings. Use it to bend plants and cables |
-| `applyTo(state, position, out)` | Copy a weather state with the local wind added, for rain near the camera |
+| `applyTo(state, position, out)` | Copy a weather state and add `vortex` for the sky. With a position, also add the storm's wind there, for rain near the camera. Pass `null` for the state you give to the sky |
 | `dispose()` | Release the meshes, materials and noise texture |
 
 `createVortex(options)` from `allweatherjs/weather` provides the track, the wind and the pressure without Three.js.
 
 With [directed strikes](directed-strikes.md), pass the result of `strikes.applyTo` to `update`. The flash then lights the funnel from the side of the strike.
 
+## The cloud deck
+
+Give the sky a state from `applyTo`. Within 22 radii of the axis its own clouds then turn, close up, darken and form two inflow arms. Cloud shadows follow. The effect grows with the wind from 8 to 44 m/s. To tune it, change `x`, `z`, `radius` (m), `rate` (rad/s) or `weight` (0 to 1) in `state.vortex`. Without that field the sky is unchanged. The affected part of the sky costs about twice as many density samples.
+
 ## Rendering
 
 The funnel and dust are one ray march on a rectangle in front of the storm, with at most 150 steps. The output is scene-linear without post effects. Use a half-float target for film work. Each pixel is depth tested at the mean visible distance of the cloud or dust there. An object inside the dust is therefore either in front of it or fully behind it. The debris is an `InstancedMesh` lit by the host's lights.
 
-The funnel casts a shadow through the host's shadow maps. The directional light's shadow camera must reach back to the storm: with a low sun, move the light far away and raise `far`. Soften the edge with the light's `shadow.radius`.
+The funnel and dust cast shadows through the host's shadow maps. The directional light's shadow camera must reach back to the storm: with a low sun, move the light far away and raise `far`. Soften the edge with the light's `shadow.radius`.
 
 With the camera inside the funnel, the core clears and the view opens up along the rotating wall.
 
@@ -77,7 +82,7 @@ The cost grows with the share of the picture that the storm covers. On smaller G
 
 ## Limits
 
-- Dust casts no shadow, and the storm does not darken or turn the sky's own clouds.
+- The dust shadow comes from a torn sheet around the foot and does not match the visible dust in detail. Shadow maps soften its grain into partial shade.
 - Debris follows computed paths rather than a simulation and does not collide. The sequence repeats with new random values per flight.
 - The wind is an idealized mean flow without gusts. It is an illustration, not a forecast or a safety reference.
 - Sound is not included.

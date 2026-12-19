@@ -17,6 +17,7 @@ function skyInputs(){
     cloud:scalar(),clock:scalar(),sunset:scalar(),night:scalar(),haze:scalar(),
     charge:scalar(),bow:scalar(),airTravel:scalar(),groundWind:{value:new Vector2()},
     discharge:{value:new Vector4(0,0,0,0)},
+    vortexDisc:{value:new Vector4(0,0,0,0)},vortexTurn:{value:new Vector4(0,0,0,0)},
     stormAxis:{value:new Vector4(0,0,0,0)},stormTiming:{value:new Vector4(0,0,0,0)},
     horizonColor:colour(),airSun:colour(),
     solarDir:vector(),sunDir:vector(),flow:vector(),flashPoint:vector()
@@ -46,6 +47,9 @@ function transfer(u,s){
   u.flow.value.copy(s.flow);
   u.groundWind.value.set(s.windX,s.windZ);
   writeStormUniforms(s.passage,u.stormAxis.value,u.stormTiming.value);
+  const v=s.vortex;
+  u.vortexDisc.value.set(v?.x??0,v?.z??0,v?.radius??0,v?.weight??0);
+  u.vortexTurn.value.set(v?.time??0,v?.rate??0,0,0);
   u.charge.value=s.charge;
   u.bow.value=(s.rainbow??0)*(s.sunlight??0);
   const hit=s.strike;
