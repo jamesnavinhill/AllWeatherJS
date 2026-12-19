@@ -3,6 +3,7 @@ export {createWeather,createStormFront,createStrikeTimeline,presets,nextWeather,
 export {stormFieldGLSL,stormBendGLSL,writeStormUniforms} from './storm-front.js';
 export {createLightning} from './lightning.js';
 export {createDirectedStrikes} from './directed-strikes.js';
+export {createTornado} from './tornado.js';
 export {createMistBanks} from './mist.js';
 export {createSquall} from './squall.js';
 export {prepareSky} from './prepare.js';

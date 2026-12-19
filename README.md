@@ -138,6 +138,7 @@ During teardown, stop the animation loop, dispose the precipitation and sky cont
 | [Weather](docs/weather.md) | Solar time, seasons, wind, seeded forecasts, localized rain, wetting and drying, lightning events |
 | [Storm front](docs/weather.md#moving-storm-front) | A sampleable moving front, wind-driven crowns, lightning geometry, airborne particles and mist |
 | [Directed strikes](docs/directed-strikes.md) | Scripted lightning between chosen points, with light data for the host scene |
+| [Tornado](docs/tornado.md) | A scripted funnel with dust and debris, shaped by its wind and moisture |
 | [Sky and air](docs/sky.md) | Volumetric clouds, twilight, moonlight, shadow projection, finite-path fog and sky reflections |
 | [WebGPU](docs/webgpu.md) | Native renderer setup, TSL cloud shadows, camera rigs, render targets and backend checks |
 | [Rain and snow](docs/precipitation.md) | Camera-relative particles, roof interception, ground impacts and quality budgets |
@@ -150,6 +151,7 @@ During teardown, stop the animation loop, dispose the precipitation and sky cont
 ### Unreleased
 
 - `createDirectedStrikes` places single heavy strikes at chosen times and positions and reports their light to the host. `createStrikeTimeline` supplies the same data without Three.js. Existing lightning and storm fronts are unchanged. See the [guide](docs/directed-strikes.md).
+- `createTornado` draws a tornado on a scripted track. `createVortex` supplies its wind field without Three.js. See the [guide](docs/tornado.md).
 
 ### Changes in 0.2.1
 

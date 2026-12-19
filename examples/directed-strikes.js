@@ -162,4 +162,4 @@ button.onclick=()=>{
 slider.oninput=()=>{playing=false;button.textContent='Play';show(+slider.value)}
 show(Number(query.get('frame')??0))
 
-globalThis.directedStrikes={render,show,frames,fps,renderer,scene,camera,strikes}
+globalThis.filmExample={render,show,frames,fps,renderer,scene,camera,strikes}

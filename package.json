@@ -15,6 +15,7 @@
     "./storm-front": "./src/storm-front.js",
     "./lightning": "./src/lightning.js",
     "./directed-strikes": "./src/directed-strikes.js",
+    "./tornado": "./src/tornado.js",
     "./mist": "./src/mist.js",
     "./squall": "./src/squall.js",
     "./precipitation": "./src/precipitation.js",

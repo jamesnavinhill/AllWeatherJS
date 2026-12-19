@@ -28,6 +28,10 @@ Theodore Kim and Ming C. Lin describe a branching discharge and the optical broa
 
 Andrew Schneider's [GDC talk on volumetric superstorms, slide 93](https://media.gdcvault.com/GDC%2B2022/Speaker%2BSlides/TheReal-timeVolumetricSuperstormsOfHorizonForbiddenWest_Schneider_Andrew.pdf#page=93) separates a stable cloud mask from the flash animation. The [cloud march](../src/clouds/march.js) evaluates a world-space mask at occupied samples and modulates it with the return pulses and slower afterglow. No extra light volume is stored.
 
+## Tornado
+
+The [Supercell](https://patch.gg/blendi/supercell) demo by Blendi motivated this module, and its model notes pointed to the approach: derive the visible funnel from pressure and moisture instead of modelling its shape. The [implementation](../src/weather/vortex.js) is independent and contains no code or assets from it. The mean rotation follows a Vatistas profile with exponent 2. Cyclostrophic balance gives a pressure deficit of `rho V² atan(1/q²)` at `q` radii from the axis. Where it exceeds the lift that rising air still needs to saturate, the [ray march](../src/tornado.js) draws cloud. Moisture scales that lift directly. There is no thermodynamic parcel model. The near-surface inflow, the rising ring, the limit on the funnel's width, the dust and the debris paths are artistic approximations, and the wind field does not conserve volume.
+
 ## What we compare in motion
 
 - The [2019 SIGGRAPH course on an integrated atmospheric world](https://advances.realtimerendering.com/s2019/) discusses consistency between the view, reflections and illumination. Check that the shadow travels with the bank, that reflections sample the current sky and that the light direction agrees with the disk. Applications can use the current screen sky and a projected shadow field. A full sky irradiance probe grid remains application work.
