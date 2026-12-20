@@ -1,7 +1,9 @@
 import * as T from 'three';
 import {prepareVolumeGL} from '../gpu/volume.js';
 import {prepareCloudTexture} from './field.js';
-import {quadShader,traceClouds} from './march.js';
+import {quadShader,traceClouds,makeCloudTrace,createCloudPass} from './march.js';
+import {createAirVolume} from './atmosphere.js';
+import {airExposure} from '../weather/atmosphere.js';
 import {createCloudShadow} from './shadows.js';
 import {createSkyHistory,resolveShader} from './history.js';
 import {createSkyLens,skyScreen,skyDisplay} from './lens.js';
@@ -59,7 +61,7 @@ function rasterState(renderer){
   return {save,restore};
 }
 
-export function createVolumeSky(scene,camera,renderer,shared,fields,backend=null){
+export function createVolumeSky(scene,camera,renderer,shared,fields,backend=null,tables=null){
   const makePass=backend?.makePass??webglPass;
   const target=()=> (backend?.target??webglTarget)({
     type:T.HalfFloatType,depthBuffer:false,stencilBuffer:false
@@ -81,8 +83,11 @@ export function createVolumeSky(scene,camera,renderer,shared,fields,backend=null
   };
   const shadow=createCloudShadow(uniforms,{makePass,target:backend?.target??webglTarget});
   Object.assign(uniforms,shadow.uniforms);
+  const air=tables&&createAirVolume(tables,{makePass,target:backend?.target??webglTarget,uniforms,vertex:quadShader});
+  if(air)Object.assign(uniforms,air.uniforms);
   const raw=target(),passScene=new T.Scene(),passCamera=new T.OrthographicCamera(-1,1,1,-1,0,1);
-  const trace=makePass(uniforms,traceClouds,quadShader,'trace');passScene.add(trace);
+  const trace=createCloudPass(passScene,makePass,uniforms,
+    layered=>!layered&&!air?traceClouds:makeCloudTrace({atmosphere:!!air,layered}),air?'traceAir':'trace');
   const history=createSkyHistory(),resolveScene=new T.Scene();
   const resolve=makePass({...history.resolve,pixelSize:uniforms.pixelSize,offset:uniforms.offset},resolveShader,quadShader,'resolve');
   resolveScene.add(resolve);
@@ -99,18 +104,18 @@ export function createVolumeSky(scene,camera,renderer,shared,fields,backend=null
   display.raycast=()=>{};
   scene.add(display);
   const raster=rasterState(renderer);
-  const invalidate=()=>{history.invalidate();shadow.invalidate()};
+  const invalidate=()=>{history.invalidate();shadow.invalidate();air?.invalidate()};
   const canvas=backend?null:renderer.domElement;
   canvas?.addEventListener('webglcontextrestored',invalidate);
 
   return {
-    uniforms,sky:display,shadow,reflection,
+    uniforms,sky:display,shadow,reflection,air,
     invalidateHistory(releaseTargets=false){
       invalidate();
       // On scene teardown, also drop the old draw bindings to the shared
       // shadow and reflection maps. Both are refilled on the next update.
       if(releaseTargets){
-        shadow.release();
+        shadow.release();air?.release();
         latest.dispose();next.dispose();
       }
     },
@@ -126,6 +131,7 @@ export function createVolumeSky(scene,camera,renderer,shared,fields,backend=null
       uniforms.origin.value.setFromMatrixPosition(camera.matrixWorld);
       uniforms.skyAxis.value.set(0,1,0);
       uniforms.heightASL.value=uniforms.origin.value.y;
+      if(air)air.uniforms.airGain.value=airExposure(tables,uniforms.solarDir.value.y);
       const skyCamera=lens.aim(camera,uniforms);
       // setViewOffset keeps camera.aspect at the full image's aspect ratio.
       const ratio=uniforms.aspect.value;
@@ -151,6 +157,8 @@ export function createVolumeSky(scene,camera,renderer,shared,fields,backend=null
       try{
         if(mrt)renderer.setMRT(null);
         shadow.draw(renderer,quality);
+        air?.draw(renderer,camera);
+        trace.select(uniforms.strata.value.w>0);
         renderer.setRenderTarget(raw);
         renderer.render(passScene,passCamera);
         renderer.setRenderTarget(next);
@@ -172,16 +180,18 @@ export function createVolumeSky(scene,camera,renderer,shared,fields,backend=null
     },
     stats:()=>({
       cloudTarget:[raw.width,raw.height],primarySteps:uniforms.steps.value,
-      lightSamples:uniforms.lightSteps.value,layers:2,
-      integration:'world-space volumetric cumulus and high cirrus',
+      lightSamples:uniforms.lightSteps.value,layers:uniforms.strata.value.w?3:2,
+      integration:uniforms.strata.value.w?'world-space cloud bank, altocumulus and cirrus':
+        'world-space volumetric cumulus and high cirrus',
       noiseResolution:field.volume.value?.image.width,shadow:shadow.stats(),history:history.stats,
     }),
     dispose(){
       canvas?.removeEventListener('webglcontextrestored',invalidate);
       display.removeFromParent();
       camera=null;
-      for(const quad of [trace,resolve,display]){quad.geometry.dispose();quad.material.dispose()}
-      raw.dispose();latest.dispose();next.dispose();shadow.dispose();field.dispose();
+      trace.dispose();
+      for(const quad of [resolve,display]){quad.geometry.dispose();quad.material.dispose()}
+      raw.dispose();latest.dispose();next.dispose();shadow.dispose();air?.dispose();field.dispose();
     }
   };
 }

@@ -6,8 +6,10 @@ import {gust} from './squall.js';
 import {createWeather,createWeatherSky,createPrecipitation,createWeatherSound,presets,
   createSquall,createLightning,createStormFront} from '../src/index.js';
 import {moments,initialScene,viewLink} from './start.js';
+import {skies} from './skies.js';
 
 const $=id=>document.getElementById(id);
+if(import.meta.env.DEV)$('trailer').href=import.meta.env.BASE_URL+'docs/media/AllWeatherJS-Skies.mp4';
 let canvas=$('sky');
 const status=$('status');
 let glass,squall,lightning;
@@ -23,11 +25,37 @@ const requestedQuality=search.get('quality');
 const options={...initialScene(search),
   quality:['low','medium','high'].includes(requestedQuality)?requestedQuality:small||compact?'medium':'high'};
 let weather,theme=options.season,curated=options.curated;
-const shot=()=>moments[theme];
+const shot=()=>moments[theme]??skies[theme];
+const seasonArt=()=>shot()?.cloudscape?null:theme;
+const stationKeys=[...$('moments').children];
+const seasonKeys=stationKeys.map(button=>button.cloneNode(true));
+let skyBank=false,lastSky='rays',lastSeason='autumn';
+
+// The six button elements also own the refraction geometry and focus.
+// Change their content in place when switching banks.
+function showBank(){
+  const next=!!shot()?.cloudscape;
+  if(next)lastSky=theme;
+  else if(theme)lastSeason=theme;
+  choose('banks',next?'skies':'seasons');
+  if(next===skyBank)return;
+  skyBank=next;
+  const keys=next?$('sky-keys').content.children:seasonKeys;
+  stationKeys.forEach((button,index)=>{
+    const key=keys[index].cloneNode(true);
+    button.dataset.value=key.dataset.value;
+    button.title=key.title;
+    if(key.hasAttribute('aria-label'))button.setAttribute('aria-label',key.getAttribute('aria-label'));
+    else button.removeAttribute('aria-label');
+    button.replaceChildren(...key.children);
+  });
+  $('moments').setAttribute('aria-label',next?'Sky scenes':'Seasonal scenes');
+  glass?.refresh();
+}
 const homeYaw=()=> (shot()?.yaw??0)+Math.max(0,1.39-innerWidth/Math.max(1,innerHeight))*
   (weather?.stormFront ? .174 : shot()?.adjust??.266);
 const homePitch=()=>shot()?.pitch??.19;
-let home=homeYaw();
+let home=homeYaw(),tilt=homePitch();
 let quality=options.quality,playing=!quiet&&!search.has('paused'),rate=1,dirty=true;
 let audio,context,active=false;
 let renderer,sky,precipitation,valley,woodland,view;
@@ -86,7 +114,7 @@ const edited=new Set();
 function controls(name,patch={}){
   const p={...presets[name],...(curated?shot().weather:null),...patch};
   frozen=name==='snow';preset=name;
-  $('phase').textContent=frozen?'Snow':'Rain';
+  $('phase').textContent=frozen?'Snow':weather.state.cloudscape?.shower?'Shower':'Rain';
   edited.clear();
   for(const key of Object.keys(patch))if(key!=='storm')edited.add(key);
   choose('preset',edited.size||curated?null:name);
@@ -102,6 +130,7 @@ function createSimulation(settings=options){
   lightning?.dispose();lightning=undefined;
   const {season,preset,hour,edits={}}=settings;
   theme=season;curated=settings.curated;
+  showBank();
   const scene=shot();
   const start=curated||Object.keys(edits).length?
     {...presets[preset],...(curated?scene.weather:null),...edits}:preset;
@@ -109,7 +138,8 @@ function createSimulation(settings=options){
   let seeking=!!settings.front;
   weather=createWeather({preset:start,seed:scene?.seed??2885,hour,north:scene?.north??60,stormFront:front,
     day:scene?.day??236,transition:1.55,season:scene?.season??0,timeScale:6,flashes:!quiet,
-    rainbow:theme==='after'&&curated?1:0,
+    cloudscape:curated?scene?.cloudscape:null,
+    rainbow:curated?(theme==='after'?1:scene?.rainbow??0):0,
     onLightning:flash=>{
       if(!active||seeking)return;
       // Approximate the first crack at ear height over the terrain contact.
@@ -166,7 +196,7 @@ function particles(owner,forest,level){
   precipitation=next;
 }
 function selectMoment(season,front){
-  const {preset,hour}=moments[season];
+  const {preset,hour}=moments[season]??skies[season];
   createSimulation({season,preset,hour,curated:true,front});
   woodland?.reset();
   particles(woodland??valley,!!woodland,quality);
@@ -180,7 +210,8 @@ function selectMoment(season,front){
 // Commit a shareable moment only on user actions, never on a clock tick.
 function share(){
   const url=new URL(viewLink(location.href,view)),params=url.searchParams;
-  if(theme)params.set('season',theme);else params.delete('season');
+  params.delete('sky');params.delete('season');
+  if(theme)params.set(shot().cloudscape?'sky':'season',theme);
   if(curated)params.delete('preset');else params.set('preset',preset);
   const passage=weather.state.passage;
   if(passage){
@@ -219,13 +250,22 @@ function size(place=false){
     else woodland.fit(camera,view);
   }else{
     camera.near=.08;
-    camera.fov=camera.aspect<1?63:52;
+    const plate=shot();
+    camera.fov=plate?.fov?plate.fov+(camera.aspect<1?9:0):camera.aspect<1?63:52;
+    // Keep the foot of the shower and the ridgeline above the station.
+    // Resizing preserves any pitch the user has added by dragging.
+    const covered=plate?.cloudscape?Math.max(0,.96-document.querySelector('.deck').getBoundingClientRect().top/height):0;
+    const pitch=homePitch()-Math.atan(covered*Math.tan(camera.fov*Math.PI/360));
     if(place){
-      camera.position.set(0,52,0);
-      camera.rotation.set(homePitch(),yaw,0,'YXZ');
-    }else camera.rotation.y+=yaw-home;
+      camera.position.set(0,plate?.eye??52,0);
+      camera.rotation.set(pitch,yaw,0,'YXZ');
+    }else{
+      camera.rotation.y+=yaw-home;
+      camera.rotation.x+=pitch-tilt;
+    }
+    tilt=pitch;
     camera.updateProjectionMatrix();
-    valley?.place(theme,camera,yaw,quality);
+    valley?.place(seasonArt(),camera,yaw,quality);
   }
   home=yaw;
   change();
@@ -317,6 +357,10 @@ function reset(){
   return selectView(options.view,options.quality,true);
 }
 function bind(){
+  connect('banks',group=>{
+    const next=group==='skies';
+    if(next!==skyBank)selectMoment(next?lastSky:lastSeason);
+  });
   $('front').onclick=()=>{
     if(weather.stormFront){
       weather.setStormFront(null);
@@ -332,6 +376,7 @@ function bind(){
   connect('preset',name=>{
     const phaseChange=frozen!==(name==='snow');
     curated=false;
+    if(weather.state.cloudscape)weather.state.cloudscape=null;
     weather.state.rainbow=0;
     weather.set(name,{immediate:!playing});
     frontControl();
@@ -360,7 +405,7 @@ function bind(){
     // Scrubbing previews both the air and the settled cover immediately.
     // Unattended weather transitions still accumulate and thaw over time.
     if(patch.snow!==undefined)weather.state.snowCover=patch.snow;
-    if(patch.rain!==undefined){
+    if(patch.rain!==undefined&&!weather.state.cloudscape?.shower){
       const s=weather.state;
       s.wetness=playing?Math.max(s.wetness,patch.rain):patch.rain;
       s.leafWater=playing?Math.max(s.leafWater,patch.rain):patch.rain;
@@ -461,8 +506,8 @@ function draw(dt){
   glass?.update(state,camera,dt,playing);
   meter.update(state,active&&playing);
   sky.update(state,quality);
-  if(woodland)woodland.update(state,tick,theme);
-  else valley.update(state,camera,theme);
+  if(woodland)woodland.update(state,tick,seasonArt());
+  else valley.update(state,camera,seasonArt());
   precipitation.update(camera,state,tick,optics);
   squall.update(camera,state,theme,quality,optics);
   if(valley&&!quiet&&(state.passage||state.strike||lightning&&state.storm>.15)){
@@ -480,7 +525,7 @@ function draw(dt){
     audio.update(Object.assign(mixSound,state));
   }
   if(woodland)woodland.frame(camera,view);
-  else valley.frame(camera,state,theme);
+  else valley.frame(camera,state,seasonArt());
   clock();showFront(state);
   dirty=false;
 }

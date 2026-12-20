@@ -1,11 +1,53 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initialScene,initialWeather,initialView,moments,viewLink,overrides} from '../demo/start.js';
+import {skies} from '../demo/skies.js';
+import {createGlaze} from '../demo/station-ice.js';
 import {Group,PerspectiveCamera} from 'three';
 import {gust} from '../demo/squall.js';
 import {createSquall} from '../src/squall.js';
 import {ridge} from '../demo/terrain.js';
 import {createWeather,presets} from '../src/weather.js';
+
+const clear={snow:0,snowCover:0,rain:0,sunlight:1};
+const blizzard={snow:1,snowCover:1,rain:0,sunlight:0};
+
+test('snow packs down, ice thaws into water, then the housing drains at any frame rate',()=>{
+  function run(fps){
+    const glass=createGlaze();
+    const step=(state,seconds)=>{
+      for(let i=0;i<seconds*fps;i++)glass.update(state,1/fps,true,false);
+      return {...glass.film};
+    };
+    glass.update(clear,0,true,false);
+    const cold=step(blizzard,2);
+    assert.ok(cold.ice>cold.powder&&cold.powder>.8&&cold.liquid===0);
+    const warm=step({...clear},1);
+    assert.ok(warm.ice<cold.ice&&warm.powder<warm.ice&&warm.runoff>.3&&warm.liquid>.6);
+    const dry=step(clear,16);
+    assert.ok(dry.ice<.001&&dry.powder<.001&&dry.liquid<.001);
+    return [cold,warm,dry];
+  }
+  const reference=run(1);
+  for(const fps of [30,60,120])run(fps).forEach((state,i)=>{
+    for(const key in state)assert.ok(Math.abs(state[key]-reference[i][key])<1e-10,key+' at '+fps+' fps');
+  });
+});
+
+test('a pause holds a partial thaw, edits redraw immediately, reset and reduced motion skip history',()=>{
+  const glass=createGlaze(),wet={...clear,rain:1};
+  assert.equal(glass.update(blizzard,0,true,false).powder,1);
+  const partial={...glass.update(clear,.75,true,false)};
+  assert.deepEqual(glass.update(clear,1,false,false),partial);
+  assert.equal(glass.update(wet,0,false,false).liquid,1);
+  wet.rain=0;
+  assert.equal(glass.update(wet,0,false,false).liquid,0);
+  assert.equal(glass.update(blizzard,0,true,true).ice,1);
+  assert.equal(glass.update(clear,.01,true,true).runoff,0);
+  glass.update(blizzard,1,true,false);
+  glass.reset();
+  assert.deepEqual(glass.update(clear,0,true,false),{ice:0,powder:0,liquid:0,runoff:0,time:0});
+});
 
 test('gallery links open individual weather presets at a local solar time',()=>{
   const read=s=>initialWeather(new URLSearchParams(s));
@@ -49,6 +91,21 @@ test('shared sliders keep their units, phase and valid ranges',()=>{
   assert.deepEqual(read('rain=-2&clouds=101&fog=NaN&speed=36.1','rain'),{});
   assert.deepEqual(read('speed=29&rain=100','storm'),{speed:29,rain:1,storm:1});
   assert.deepEqual(read('rain=0&speed=0&clouds=0&fog=0','rain'),{rain:0,speed:0,clouds:0,fog:0});
+});
+
+test('sky links preserve their view and weather controls without overriding a scripted front',()=>{
+  const read=s=>initialScene(new URLSearchParams(s));
+  for(const [key,scene] of Object.entries(skies)){
+    assert.deepEqual(read('sky='+key+'&view=leaf'),{
+      season:key,view:'leaf',hour:scene.hour,preset:scene.preset,curated:true,edits:{}
+    });
+    const tuned=read('sky='+key+'&time=13:21&clouds=64&rain=51');
+    assert.equal(tuned.hour,13+21/60);
+    assert.deepEqual(tuned.edits,{clouds:.64,rain:.51});
+    assert.equal(read('sky='+key+'&preset=storm').curated,false);
+    assert.equal(read('sky='+key+'&front').season,'autumn');
+  }
+  assert.equal(read('sky=constructor&season=winter').season,'winter');
 });
 
 test('season keys, legacy links and standalone snowfall select the right camera and weather',()=>{

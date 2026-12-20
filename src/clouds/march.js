@@ -1,7 +1,7 @@
-import {volumeUniforms,cloudShape} from './density.js';
-import {airLight,cloudLight,solarRadius} from './light.js';
+import {volumeUniforms,cloudShape,layeredShape} from './density.js';
+import {skyLight,atmosphereCloudLight,cloudLight,layeredLight,solarRadius} from './light.js';
 import {shadowLookup,airShafts} from './sunbeams.js';
-import {rainVeil,soakedAir} from './curtain.js';
+import {rainVeil,soakedAir,showerVeil} from './curtain.js';
 
 export const quadShader=/*glsl*/`
 varying vec2 uvSky;
@@ -15,11 +15,21 @@ float groundLimit(float h){
   return h<-.00001?max(0.,heightASL)/-h:1.e7;
 }`;
 
+// The clouds read the air once, at their extinction-weighted mean distance.
+const cloudAir=/*glsl*/`if(trans<.997){
+    float eyeKm=max(.0005,heightASL*.001);
+    float cloudKm=.001*distanceSum/(1.-trans);
+    vec3 front=airGlow(eyeKm,h,dot(solarDir,skyAxis),sunCos,0.,cloudKm,10);
+    front=airUnderDeck(front,.85*smoothstep(.5,.96,cloud),smoothstep(.5,1.2,eyeKm));
+    colour=colour*airPass(eyeKm,h,cloudKm)+front*(1.-trans);
+  }
+  `;
+
 // A curved world can supply its own ground intersection and local axes.
 // Density, sunlight and the marching integrator stay identical.
 export function makeCloudTrace({
   volume=volumeUniforms,intersection=flatGround,shadow=shadowLookup,
-  curtain=rainVeil,column=soakedAir,beams=airShafts
+  curtain=rainVeil,column=soakedAir,beams=airShafts,atmosphere=false,layered=false
 }={}){
   return /*glsl*/`
 precision highp float;
@@ -31,10 +41,11 @@ uniform int steps,mode,lightSteps;
 uniform float sampleBudget,bow;
 uniform vec4 discharge;
 ${volume}
-${cloudShape}
-${airLight}
-${cloudLight}
+${layered?layeredShape:cloudShape}
+${skyLight(atmosphere,layered)}
+${layered?layeredLight:atmosphere?atmosphereCloudLight:cloudLight}
 ${curtain}
+${layered?showerVeil:''}
 ${shadow}
 ${column}
 ${beams}
@@ -68,20 +79,33 @@ vec3 lightDischarge(vec3 p,float rho,float height){
 float sunlight(vec3 p,float h,float solarRise,float density){
   float tau=1.27*density;
   float d=6.4;
+  // xy advance the probe distance and zw weight the optical path in metres.
+  vec4 stride=vec4(1.81,6.,.835,6.);
+  float lod=.0,lodStep=.445;
+  ${layered?`// Truncating the high-quality sequence reaches only 38 m at
+  // low and 141 m at medium. Spread the same taps across the bank
+  // so even the three-tap path checks the far side (~257 m).
+  if(lightSteps<4){
+    d=13.;stride=vec4(3.9,12.,1.45,17.);
+    lod=.245;lodStep=.91;
+  }else if(lightSteps<6){
+    stride=vec4(2.2,4.4,.935,5.6);
+    lodStep=.53;
+  }`:''}
   for(int i=0;i<6;i++){
     if(i>=lightSteps)break;
     float y=h+d*solarRise/layerDepth;
     if(y>=1.||y<0.)break;
-    float mass=cloudDensity(p+sunDir*d,y,float(i)*.445,i<2&&lightSteps>3);
-    tau+=mass*(d*.835+6.);
+    float mass=cloudDensity(p+sunDir*d,y,float(i)*lodStep+lod,i<2&&lightSteps>3);
+    tau+=mass*(d*stride.z+stride.w);
     if(tau>126.)break;
-    d=1.81*d+6.;
+    d=stride.x*d+stride.y;
   }
   return .060*tau;
 }
 vec4 trace(vec3 ray){
   float h=dot(skyAxis,ray),mu=dot(sunDir,ray),sunCos=dot(solarDir,ray);
-  if(mode==0&&h<-.075&&heightASL<baseHeight-90.)return vec4(horizonColor,12000.);
+  ${atmosphere?'':`if(mode==0&&h<-.075&&heightASL<baseHeight-90.${layered?'&&showerCell.z<=0.':''})return vec4(horizonColor,12000.);`}
   vec2 bounds=cloudRange(heightASL,h,groundLimit(h));
   float halfPixel=pixelSize.y*tanFov*1.4;
   vec3 sky=skyLight(ray,h,sunCos,halfPixel);
@@ -89,6 +113,12 @@ vec4 trace(vec3 ray){
   vec3 colour=vec3(0.);
   float span=bounds.y-bounds.x;
   float n=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+jitter);
+  ${layered?`// Scramble the first sample across rows. Thin, oblique decks
+  // otherwise expose the repeating interleaved pattern at a camera cut.
+  vec2 texel=gl_FragCoord.xy;
+  vec3 rnd=fract(texel.xyx*vec3(.1031,.103,.0973));
+  rnd+=dot(rnd,rnd.yzx+33.33);
+  n=fract(n+(rnd.x+rnd.y)*rnd.z);`:''}
   if(span>0.){
     float slope=dot(skyAxis,sunDir);
     float front=smoothstep(.43,.93,cloud);
@@ -114,14 +144,21 @@ vec4 trace(vec3 ray){
         float solarRise=slope+distance*(mu-h*slope)/airRadius;
         float lightDepth=sunlight(p,y,solarRise,density);
         float ceiling=lightSteps<4?density:cloudDensity(p+skyAxis*33.,y+33./layerDepth,.83,false);
+        ${layered?`// Reuse the measured column at low quality. A single
+        // density sample on the frayed underside can miss a solid roof.
+        if(lightSteps<4)ceiling=max(ceiling,strata.z*.88*smoothstep(.7,4.,lightDepth));`:''}
         vec3 radiance=lightCloud(lightDepth,density,y,mu,front,sunGain,ceiling);
         if(stormTiming.y>0.){
           float belly=(1.-smoothstep(.09,.62,y))*stormTiming.y;
           float heavy=belly*smoothstep(.13,2.1,lightDepth+.71*ceiling);
           radiance*=mix(vec3(1.),vec3(.39,.5,.68),heavy);
         }
+        if(vortexDisc.w>0.){
+          // The thick turning deck lets less light through its base.
+          radiance*=mix(vec3(1.),vec3(.3,.36,.45),min(1.,vortexShade(p.xz))*(1.-smoothstep(.2,.8,y)));
+        }
         if(charge>0.)radiance+=lightDischarge(p,density,y);
-        float air=exp(-distance*(.000059+.000086*front+.00112*haze+.000056*(1.-smoothstep(.023,.16,h))));
+        float air=exp(-distance*(${atmosphere?'.000086*front+.00112*haze':'.000059+.000086*front+.00112*haze+.000056*(1.-smoothstep(.023,.16,h))'}));
         radiance=mix(horizonColor*vec3(.58,.68,.87),radiance,air);
         colour+=trans*mass*radiance;
         distanceSum+=trans*mass*distance;
@@ -130,13 +167,16 @@ vec4 trace(vec3 ray){
       distance+=stepSize;
     }
   }
-  colour+=sky*trans;
+  ${atmosphere?cloudAir:''}colour+=sky*trans;
   float disk=glint(sunCos,${solarRadius},max(.00053,halfPixel));
   vec3 core=mix(beamColour(),vec3(1.,.945,.755),.53);
-  colour+=core*disk*sunPower()*21.*trans*smoothstep(.011,.09,trans);
-  colour=showerLight(colour,ray,h,sunCos,bounds.x,trans);
-  if(heightASL<baseHeight&&span>0.)colour+=sunWindow(origin,ray,bounds.x,mu);
-  float aerial=(1.-smoothstep(-.046,.044,h))*(1.-smoothstep(baseHeight-90.,baseHeight,heightASL));
+  colour+=core*disk*sunPower()*21.*trans*smoothstep(.011,.09,trans)${layered?'*exp(-5.3*midCover)':''};
+  ${layered?'if(showerCell.z<=0.)':''}colour=showerLight(colour,ray,h,sunCos,bounds.x,trans);
+  if(heightASL<baseHeight&&span>0.){
+    float roof=${layered?'distanceSum+trans*bounds.y':'bounds.x'};
+    colour+=sunWindow(origin,ray,roof,mu);
+  }
+  float aerial=(1.-smoothstep(-.046,.044,h))*(1.-smoothstep(baseHeight-90.,baseHeight,heightASL))${atmosphere?'*smoothstep(.5,.96,cloud)':''};
   // The storm is viewed through the same low, wet valley as the distant
   // terrain. Integrate two exponential layers up to open sky. At grazing
   // angles the curvature of the atmosphere limits the effective path.
@@ -147,7 +187,13 @@ vec4 trace(vec3 ray){
     +fogColumn*inversesqrt(max(h,0.)*max(h,0.)+.00026);
   aerial=1.-(1.-aerial)*exp(-lowAir);
   colour=mix(colour,horizonColor,max(aerial,haze*.71));
-  if(rainFront>.001&&h<.40&&heightASL<baseHeight){
+  float droplets=1.;
+  ${layered?`if(showerCell.z>0.){
+    float reach=min(bounds.x*1.35,distanceSum+trans*12000.);
+    vec4 veil=localShower(ray,h,sunCos,reach);
+    droplets=veil.a;
+    colour=mix(colour,veil.rgb,droplets);
+  }else `:''}if(rainFront>.001&&h<.40&&heightASL<baseHeight){
     vec2 cell=groundShower(ray*min(2050.,bounds.x));
     vec3 mist=rainDistanceColour(horizonColor,cell.x,cell.y);
     float belt=(1.-smoothstep(.012,.39,h))*smoothstep(-.075,.026,h);
@@ -163,15 +209,17 @@ vec4 trace(vec3 ray){
   }
   // Primary bow in angular space about the antisolar direction. Falling
   // droplets are in front of the sky but behind opaque scene geometry.
-  if(bow>.001&&sunCos<-.69&&h>.0){
+  if(bow>.001&&sunCos<${layered?'-.57&&h>-.075':'-.69&&h>.0'}){
     float radius=acos(clamp(-sunCos,.0,1.));
-    vec3 channel=(vec3(.736,.719,.701)-radius)*69.;
+    vec3 channel=(vec3(.736,.719,.701)-radius)*${layered?'58.':'69.'};
     vec3 spectrum=exp(-channel*channel);
     vec2 drops=cloudGrain((origin+ray*1050.+flow)*.00046,1.4);
     float column=.54+.53*smoothstep(.22,.62,drops.g);
-    float visible=smoothstep(.0,.072,h)*bow*column;
+    float visible=smoothstep(${layered?'-.056,.014':'0.,.072'},h)*bow*column*droplets${layered?'*.66':''};
     float inner=1.-smoothstep(.684,.734,radius);
     colour+=visible*(spectrum*vec3(.24,.182,.194)+vec3(.035,.035,.038)*inner);
+    ${layered?`vec3 outer=(vec3(.876,.903,.929)-radius)*44.;
+    colour+=visible*exp(-outer*outer)*vec3(.027,.021,.022);`:''}
   }
   if(mode==1)colour=vec3(1.-trans);
   if(mode==2)colour=vec3(weatherAt(origin+ray*800.+flow));
@@ -186,3 +234,25 @@ void main(){
 }
 
 export const traceClouds=makeCloudTrace();
+
+// Keep the two expensive density functions out of each other's shader.
+// Each variant is built on its first use and retains its own bindings.
+export function createCloudPass(scene,makePass,uniforms,source,name){
+  const variants=[];
+  let current;
+  return {
+    select(layered){
+      const index=layered?1:0;
+      const next=variants[index]??=makePass(uniforms,source(layered),quadShader,name+(layered?'Layers':''));
+      if(current===next)return;
+      current?.removeFromParent();
+      scene.add(next);
+      current=next;
+    },
+    dispose(){
+      for(const pass of variants)if(pass){
+        pass.removeFromParent();pass.geometry.dispose();pass.material.dispose();
+      }
+    }
+  };
+}

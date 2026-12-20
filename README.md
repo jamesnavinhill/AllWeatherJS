@@ -6,14 +6,15 @@
 </p>
 
 <p align="center">
-  <a href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Launch.mp4"><picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/launch.jpg">
-    <img src="docs/media/launch.webp" width="100%" alt="Watch a drop leave a chestnut leaf, a wind-driven shower turn to snow and the four seasons cross a mountain valley.">
+  <a href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Skies.mp4"><picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/skies.jpg">
+    <img src="docs/media/skies.webp" width="100%" alt="Watch Skies, the AllWeatherJS trailer. A storm sweeps over the valley and snow gathers on the weather station. The film contains lightning.">
   </picture></a>
 </p>
 
 <p align="center">
-  <a href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Launch.mp4"><strong>Launch trailer with sound · 10 seconds</strong></a> ·
+  <a href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Skies.mp4"><strong>Skies · 26 seconds with sound and lightning</strong></a> ·
+  <a href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Launch.mp4">Launch trailer · 10 seconds</a> ·
   <a href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Lightning.mp4">Lightning film · 21 seconds</a> ·
   <a href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS.mp4">Valley film · 7 seconds</a> ·
   <a href="#weather-gallery">Weather gallery</a> ·
@@ -24,7 +25,11 @@
   <a href="LICENSE">MIT license</a>
 </p>
 
-**[Play the storm front · 30 seconds live](https://maxliebscher.github.io/AllWeatherJS/?front)**. Turn on sound and watch the far slope. A gust moves through the crowns, the wind falls away, then slanting rain reaches the overlook. Listen for the delay between lightning and thunder. Switch to [Trail](https://maxliebscher.github.io/AllWeatherJS/?front&view=grove) or [Leaf](https://maxliebscher.github.io/AllWeatherJS/?front&view=leaf) to see the same passage under the canopy.
+**Try the weather station.** Choose **Skies** to watch a [shower cross the valley](https://maxliebscher.github.io/AllWeatherJS/?sky=shelf), then choose **Sunbreak** or **Amber rain**. To see the glass freeze, start in [Winter ’98](https://maxliebscher.github.io/AllWeatherJS/?season=winter&time=16:43) and switch to **Skies → Afterglow** during playback. Snow retreats from the dial and meltwater gathers under the glass.
+
+**Explore the storm effects.** Scrub through a [tornado](https://maxliebscher.github.io/AllWeatherJS/examples/tornado.html) or a [directed strike](https://maxliebscher.github.io/AllWeatherJS/examples/directed-strikes.html) in two standalone examples. Both start paused and contain bright flashes.
+
+**[Play the storm front · 30 seconds live](https://maxliebscher.github.io/AllWeatherJS/?front)**. The gold **Storm front** button beside **Seasons** and **Skies** starts the sequence. Press it again to stop the countdown. Turn on sound and watch the far slope. A gust moves through the crowns, the wind falls away, then slanting rain reaches the overlook. Listen for the delay between lightning and thunder. Switch to [Trail](https://maxliebscher.github.io/AllWeatherJS/?front&view=grove) or [Leaf](https://maxliebscher.github.io/AllWeatherJS/?front&view=leaf) to see the same passage under the canopy.
 
 **[Watch the lightning film with sound](https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Lightning.mp4)** · Golden hour in time lapse, then two strikes in real time. Rendered in AllWeatherJS at 1080p60 with stereo thunder. Contains bright flashes. [Hold the closer strike in the demo](https://maxliebscher.github.io/AllWeatherJS/?front=17.113&time=17:46&paused).
 
@@ -137,6 +142,8 @@ During teardown, stop the animation loop, dispose the precipitation and sky cont
 | --- | --- |
 | [Weather](docs/weather.md) | Solar time, seasons, wind, seeded forecasts, localized rain, wetting and drying, lightning events |
 | [Storm front](docs/weather.md#moving-storm-front) | A sampleable moving front, wind-driven crowns, lightning geometry, airborne particles and mist |
+| [Directed strikes](docs/directed-strikes.md) | Scripted lightning between chosen points, with light data for the host scene |
+| [Tornado](docs/tornado.md) | A scripted funnel with dust and debris, shaped by its wind and moisture |
 | [Sky and air](docs/sky.md) | Volumetric clouds, twilight, moonlight, shadow projection, finite-path fog and sky reflections |
 | [WebGPU](docs/webgpu.md) | Native renderer setup, TSL cloud shadows, camera rigs, render targets and backend checks |
 | [Rain and snow](docs/precipitation.md) | Camera-relative particles, roof interception, ground impacts and quality budgets |
@@ -145,6 +152,17 @@ During teardown, stop the animation loop, dispose the precipitation and sky cont
 | [Research notes](docs/research.md) | Equations, approximations, references and limitations |
 
 `allweatherjs/weather` and `allweatherjs/runoff` have no Three.js import. The `allweatherjs/sound` and `allweatherjs/precipitation` entry points can accept data from an existing simulation. The `allweatherjs/shadow-gpu` entry point is for native node materials.
+
+### Changes in 0.3.0
+
+- `createWeather({cloudscape})` places cloud streets, a low shelf, gaps in the deck and a moving shower in world space. A local shower drives `state.rain` at the observer while `state.front` retains the regional rate. See [cloud layers and showers](docs/weather.md#cloud-layers-and-showers). The original sky remains the default. The clock, seed, units and depth conventions are unchanged.
+- In the demo, **Skies** switches the station keys to [Cumulus](https://maxliebscher.github.io/AllWeatherJS/?sky=drift), [Storm shelf](https://maxliebscher.github.io/AllWeatherJS/?sky=shelf), [Sunbreak](https://maxliebscher.github.io/AllWeatherJS/?sky=rays), [Amber rain](https://maxliebscher.github.io/AllWeatherJS/?sky=veil), [Twin bow](https://maxliebscher.github.io/AllWeatherJS/?sky=prism) and [Afterglow](https://maxliebscher.github.io/AllWeatherJS/?sky=embers). **Seasons** switches back. Both sets work in all three views.
+- The glass station leaves space around the dial. Snow builds up on the keys, frost spreads from the edges and icicles drip as the station warms up. Pause holds the current surface. Adjusting the weather while paused shows the new setting immediately.
+- Enable [multiple scattering](docs/sky.md#atmosphere-with-multiple-scattering) with `createWeatherSky({ renderer, scene, camera, atmosphere: true })`.
+- `airShafts` reads an additional scalar, `cloudPath`. Pass [`sky.shadowUniforms`](docs/sky.md#lighting-geometry) by reference. Existing shader entry points and render targets are unchanged.
+- The package root exports [`syncWorldSignals` and `createWeatherModule`](docs/weather.md#world-signals) for FeldenEngine. The package also declares its ES module entry in `main`.
+- `createDirectedStrikes` places single heavy strikes at chosen times and positions and reports their light to the host. `createStrikeTimeline` supplies the same data without Three.js. The standard storm front still runs on its own timeline. See the [guide](docs/directed-strikes.md).
+- `createTornado` draws a tornado on a scripted track. The sky turns and darkens its clouds around it through `state.vortex`. `createVortex` supplies the wind field without Three.js. See the [guide](docs/tornado.md).
 
 ### Changes in 0.2.1
 
@@ -200,12 +218,12 @@ npm pack --dry-run
 
 The first browser check exercises the demo under WebGL. The second runs the production build on WebGPU. The `test:webgpu` suite compares both renderer paths, including camera changes, shadows and precipitation. Add `--reversed-depth` to that suite to check reversed depth. The lens checks cover both depth conventions in the woodland. Software-rendered comparisons test correctness. Measure performance on the devices and in the scenes you intend to support.
 
-`npm run build:pages` prepares the static demo, both films and licence notices in `dist/`. The package ships the runtime and guides. The gallery and films stay out of the npm tarball.
+`npm run build:pages` prepares the demo, standalone examples, four films and licence notices in `dist/`. The npm tarball contains the runtime and guides.
 
 </details>
 
 ## Credits
 
-The valley, trees, weather field and stereo ambience are generated locally. The [launch trailer](https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Launch.mp4) and [original valley film](https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS.mp4) use WebGPU captures at 1920 × 1080 and 60 frames per second. Both pair simulated weather with original music. The live demo plays the weather on its own.
+The valley, trees, weather field and stereo ambience are generated locally. [Skies](https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Skies.mp4) follows a single continuous camera move through the valley, rendered in WebGL 2 and presented at 1920 × 1080 and 60 frames per second. The film uses a choreographed weather timeline, a detailed stand of spruce trees, a breakable crown and an original score. The live station has its own interactive weather, wind, rain and thunder.
 
 [AllWeatherJS](LICENSE) and [Three.js](https://github.com/mrdoob/three.js/blob/dev/LICENSE) use the MIT license.

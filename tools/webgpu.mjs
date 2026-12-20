@@ -244,6 +244,26 @@ try {
         throw new Error('Missing history reuse, stationary hold or shadow refresh')
       }
       particles.dispose()
+      // Include a finite rain curtain, an opening in the low deck and
+      // two independently moving high layers. Switching back for the
+      // storm must also release both variants when the sky is disposed.
+      const local = api.createWeather({
+        seed: 191, day: 260, hour: 17 + 25 / 60, north: 57,
+        preset: { clouds: .64, rain: .91, speed: 8.2, fog: .011 },
+        cloudscape: {
+          bearing: 355, development: .58, streets: .61, shelf: .88,
+          cirrus: .24, ripples: .52, stratus: .28,
+          shower: { x: 407, z: -1030, width: 1161, depth: 1205 },
+          opening: { x: -1215, z: -1845, width: 1045, depth: 1290 }
+        }
+      })
+      camera.position.set(0, 108, 0)
+      camera.rotation.set(.212, .18, 0, 'YXZ')
+      for (const [label, dt] of [['shelf', 0], ['advected', .03], ['curtain', 27]]) {
+        sky.update(local.update(dt, camera.position))
+        renderer.render(scene, camera)
+        compare(label, read(renderer), native)
+      }
       // Check the optional modules in the same scene on both entry points.
       // Use the entire sequence, including the second strike and the frame
       // after teardown, so stale buffers and stationary histories are visible.

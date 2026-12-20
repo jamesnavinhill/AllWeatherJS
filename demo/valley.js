@@ -10,6 +10,24 @@ import {stormBendGLSL,writeStormUniforms} from '../src/storm-front.js';
 import {soakedAir} from '../src/clouds/curtain.js';
 import {createMistBanks} from '../src/mist.js';
 
+// Pressure reaches each crown after the light. The short, damped motion is
+// evaluated from the strike age, so seeking and pausing have the same pose.
+export const crownMotion=stormBendGLSL+/*glsl*/`
+uniform vec4 impactWave;
+vec2 crownBend(vec2 rootXZ){
+  vec2 bend=stormBend(rootXZ);
+  if(impactWave.w<=0.)return bend;
+  vec2 delta=rootXZ-impactWave.xy;
+  float radius=length(delta);
+  float age=impactWave.z-radius/343.;
+  if(age>0.&&age<1.6){
+    float falloff=1./(1.+radius*(.018+.00036*radius));
+    float flex=sin(15.*age)*exp(-4.6*age)*falloff;
+    bend+=delta/max(1.,radius)*(.135*impactWave.w*flex);
+  }
+  return bend;
+}`;
+
 const vertexShader=/*glsl*/`
 #ifdef FIR
 attribute vec4 root;
@@ -17,7 +35,7 @@ attribute vec3 grain;
 varying vec2 tile;
 uniform vec2 wind;
 uniform float time;
-${stormBendGLSL}
+${crownMotion}
 #endif
 varying vec3 site,n;
 varying float green;
@@ -29,7 +47,7 @@ void main(){
     float a=6.28*grain.x+position.y*grain.z*.085;
     vec2 side=mat2(cos(a),-sin(a),sin(a),cos(a))*position.xz;
     float sway=sin(dot(root.xz,vec2(.17,.14))+time*1.7);
-    site.xz=side*(.76+grain.z*.58)+(wind*.0023*sway+stormBend(root.xz))*position.y*position.y;
+    site.xz=side*(.76+grain.z*.58)+(wind*.0023*sway+crownBend(root.xz))*position.y*position.y;
     n=normalize(vec3(side.x,0.,side.y))*sign(uv.x-.5);
     site=site*root.w+root.xyz;
     green=.63+grain.y*.68;
@@ -43,6 +61,8 @@ varying vec3 site,n;
 varying float green;
 uniform float time,night,wet,mist,snow,flurry,glow,power;
 uniform float foliage;
+uniform vec3 stroke,channelAxis;
+uniform vec4 discharge;
 uniform vec3 sun,beam,horizon;
 uniform vec4 layers;
 #ifdef WATER
@@ -65,9 +85,7 @@ ${shadowLookup}
 ${airShafts}
 #ifdef WATER
 #else
-  uniform float passing;
-  uniform vec3 stroke,channelAxis;
-  uniform vec4 discharge;
+  uniform float passing,skyFill,localRain;
   ${soakedAir}
 #endif
 float hash(vec2 p){
@@ -117,6 +135,18 @@ void main(){
     vec3 surface=min(reflected,vec3(3.))*vec3(.65,.78,.966);
     col=mix(body,surface,fresnel*shore)*(.95+.22*chop+.18*ripples);
     col+=ll*solar*(pow(h,98.)*.47+pow(h,796.)*5.2+pow(h,3310.)*27.);
+    // Intersect the reflected ray with the vertical extent of the strike.
+    // Each wavelet sees a different part of the tilted channel.
+    if(glow>.0001){
+      vec3 delta=stroke-site;
+      float reach=length(delta.xz)/max(.01,length(R.xz));
+      float along=clamp((reach*R.y-delta.y)/discharge.w,0.,1.);
+      vec3 toBolt=delta+channelAxis*along;
+      float alignment=clamp(dot(R,toBolt/max(.001,length(toBolt))),0.,1.);
+      float stripe=pow(alignment,2060.)+.139*pow(alignment,142.);
+      float hot=discharge.x+.49*discharge.y+.091*discharge.z;
+      col+=vec3(.54,.71,1.)*shore*(fresnel+.13)*stripe*hot*7.3;
+    }
   #else
     float field=noise(site.xz*.08);
     float patches=noise(site.zx*.027+field*.43);
@@ -168,6 +198,7 @@ void main(){
     }
     col=mix(albedo*(1.-wet*.41),vec3(.59,.66,.82),cap);
     col*=light+ll*sunlit*1.26;
+    col*=mix(skyFill,1.,thick*power);
     if(passing>0.){
       vec2 veil=groundShower(site-cameraPosition);
       col*=1.-passing*veil.x*.34;
@@ -177,19 +208,36 @@ void main(){
       vec3 foot=stroke-site;
       float along=clamp(-dot(foot,channelAxis)/max(1.,dot(channelAxis,channelAxis)),.064,1.);
       vec3 path=foot+channelAxis*along;
-      float incidence=max(0.,dot(N,normalize(path)));
+      vec3 towards=normalize(path);
+      float incidence=max(0.,dot(N,towards));
       float near=1./(1.+.000112*dot(path,path));
       float pool=1./(1.+.00321*dot(foot,foot));
-      float skyFill=(.26+.73*max(0.,N.y))*glow;
-      float backlit=pow(max(0.,dot(normalize(path),ray)),4.);
-      float energy=(.12+incidence+.29*backlit)*(9.8*discharge.x+1.6*discharge.z)*near;
-      vec3 strike=vec3(.39,.584,1.)*(skyFill*.78+energy*2.85);
-      col+=(albedo+.005)*strike;
-      col+=vec3(.787,.858,1.)*pool*discharge.y*(.54+9.3*incidence);
+      float skyBounce=(.26+.73*max(0.,N.y))*glow;
+      float backlit=pow(max(0.,dot(towards,ray)),4.);
+      float glint=pow(max(0.,dot(reflect(ray,N),towards)),29.);
+      // The direct stroke lights the upper needles. A wet, broken specular
+      // lobe and the shaded floor retain relief inside the contact pool.
+      #ifdef FIR
+        float exposed=(.38+.69*crown)*(.48+.52*smoothstep(.04,.87,tile.y));
+        float rim=(.19+.81*backlit)*crown*(1.-incidence);
+      #else
+        float exposed=(.27+.54*soil)*(1.-.86*canopyAt(site.xz).r);
+        float rim=0.;
+      #endif
+      float energy=(.1+incidence+.35*backlit)*(24.*discharge.x+4.4*discharge.z)*near;
+      float flash=exposed*(energy+pool*discharge.y*(13.+55.*incidence));
+      vec3 diffuse=(albedo+.004)*(skyBounce*1.21+flash);
+      float sheen=wet*near*discharge.x*glint*(.27+2.7*exposed);
+      float scatter=rim*(.25*near*discharge.x+.78*pool*discharge.y);
+      col+=diffuse*vec3(.49,.69,1.)+vec3(.75,.86,1.)*(sheen+scatter);
     }
   #endif
   float tr=weatherTransmission(layers,d,cameraPosition.y,site.y);
   vec3 cool=mix(vec3(.061,.13,.255),vec3(.017,.028,.049),night);
+  #ifdef WATER
+  #else
+    cool*=mix(1.,skyFill,.79);
+  #endif
   col=weatherAir(col,horizon,cool,ll,tr,forward,power,mist);
   #ifdef WATER
   #else
@@ -201,16 +249,25 @@ void main(){
       float reach=smoothstep(.0,.87,t/max(1.,length(toFoot)));
       vec2 offset=rel.xz-channelAxis.xz*clamp(rel.y/discharge.w,0.,1.);
       float shaft=exp(-dot(offset,offset)*.00009)*smoothstep(-2.,110.,rel.y);
-      col+=vec3(.318,.439,1.)*reach*(.29*discharge.y*localMist+.268*glow*shaft);
+      col+=vec3(.318,.439,1.)*reach*(.178*discharge.y*localMist+.259*glow*shaft);
     }
     // Through a rain curtain the most distant ridge approaches the same
     // scattered sky radiance as the ray just above it.
-    if(passing>.001&&d>1230.){
+    if(localRain>.001&&d>160.){
+      vec2 veil=groundShower(site-cameraPosition);
+      float cover=smoothstep(160.,1320.,d)*veil.y;
+      // This ray is on screen. Fading to the offscreen fallback here
+      // would tint the outer edge of the rain when turning the camera.
+      vec3 projected=toSky*(toView*ray);
+      vec2 uv=projected.xy/max(.0001,projected.z);
+      vec3 rainLight=textureLod(skyTexture,clamp(uv,vec2(0.),vec2(1.)),0.).rgb;
+      col=mix(col,rainLight,.86*cover);
+    }else if(passing>.001&&d>1230.){
       float aerial=passing*smoothstep(1230.,2740.,d)*(.36+.62*(1.-tr));
       col=mix(col,weatherReflection(toView*ray),aerial);
     }
   #endif
-  col+=sunWindow(cameraPosition,ray,d,forward)*.338;
+  col+=sunWindow(cameraPosition,ray,d,forward)*(cloudPath>0.?1.:.338);
   gl_FragColor=vec4(col,1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -223,7 +280,8 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant){
   const far=firs(true),near=firs(),stands=treeCover(near,far);
   const u={...sky.reflection,toView:uniform(new T.Matrix3()),layers:uniform(new T.Vector4()),firAtlas:uniform(firAtlas),stands:uniform(stands),...sky.shadowUniforms,time:uniform(0),wind:uniform(new T.Vector2()),
     stroke:uniform(new T.Vector3()),stormAxis:uniform(new T.Vector4()),stormTiming:uniform(new T.Vector4()),passing:uniform(0),
-    discharge:uniform(new T.Vector4(0,0,0,1)),channelAxis:uniform(new T.Vector3()),
+    skyFill:uniform(1),localRain:uniform(0),
+    discharge:uniform(new T.Vector4(0,0,0,1)),channelAxis:uniform(new T.Vector3()),impactWave:uniform(new T.Vector4()),
     wet:uniform(0),night:uniform(0),mist:uniform(0),flurry:uniform(0),snow:uniform(0),glow:uniform(0),
     sun:uniform(new T.Vector3()),power:uniform(0),foliage:uniform(-1),
     beam:uniform(new T.Color()),horizon:uniform(new T.Color())};
@@ -247,9 +305,11 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant){
       u.foliage.value=theme?s.season:-1;
       u.toView.value.setFromMatrix4(camera.matrixWorldInverse);
       airProfile(s,0,u.layers.value);
-      u.layers.value.y*=2.16;
+      const layers=s.cloudscape&&!s.passage;
+      u.layers.value.y*=layers?1.12:2.16;
       u.layers.value.w+=.0064*s.snow**3+(.0054-.0051*(s.passage?.weight??0))*s.rain**3;
       const hit=s.strike,source=hit?.source??s.flash;
+      u.impactWave.value.set(source.x,source.z,hit?.age??0,hit&&hit.age>=0?source.strength:0);
       u.stroke.value.copy(source);
       if(hit)u.stroke.value.y=Math.max(lake,ridge(source.x,source.z));
       u.channelAxis.value.set(hit?.cloudX??source.x,source.y,hit?.cloudZ??source.z).sub(u.stroke.value);
@@ -258,8 +318,11 @@ export function createValley(scene,sky,gpuMaterial,renderer,gpuPass,plant){
       u.time.value=s.time;u.wind.value.set(s.windX,s.windZ);
       writeStormUniforms(s.passage,u.stormAxis.value,u.stormTiming.value);
       u.passing.value=s.passage?.weight??0;
+      u.skyFill.value=layers?s.ambient/.575:1;
+      u.localRain.value=layers&&s.cloudscape.shower?s.front:0;
       const age=s.passage?.phase??0;
-      const mist=(theme==='after'?.4:theme==='blue'?.76:.33*T.MathUtils.smoothstep(age,19.5,23)*
+      const mist=(layers?.72*T.MathUtils.smoothstep(s.fog,.128,.38):
+        theme==='after'?.4:theme==='blue'?.76:.33*T.MathUtils.smoothstep(age,19.5,23)*
         (1-T.MathUtils.smoothstep(age,26,30)))*(1-s.rain);
       if(mist>.001)banks??=createMistBanks({scene:group,seed:313,count:248,
         groundAt(x,z){const y=ridge(x,z);return y>lake+3?y:null}});

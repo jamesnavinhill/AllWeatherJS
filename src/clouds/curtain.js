@@ -8,7 +8,7 @@ const fall=/*glsl*/`vec3(groundWind.x,0.,groundWind.y)*${fallTime}.`;
 // distinct from the sun plane, so moving a light cannot steer the rain.
 // At 384 px a filtered column covers ten metres. One integration can be
 // reused by many land, water and sky fragments. No per-material textures.
-export const bakeRain=/*glsl*/`
+export const bakeRain=layered=>/*glsl*/`
 vec2 rainAlongGround(vec2 cell){
   if(rainFront<.001||heightASL>=baseHeight)return vec2(0.);
   vec3 start=origin+flow+fieldBias+(baseHeight-heightASL)*skyAxis-(${fall});
@@ -19,6 +19,7 @@ vec2 rainAlongGround(vec2 cell){
     vec3 p=start+leg*u;
     vec4 field=textureLod(weatherFieldMap,weatherUV(p),0.);
     float core=rainCell(field.a);
+    ${layered?`if(showerCell.z>0.)core=showerSource(origin.xz+leg.xz*u-groundWind*${fallTime}.);`:''}
     if(stormTiming.y>0.)core=mix(core,stormRain(origin.xz+leg.xz*u),stormTiming.y);
     vec2 wisps=cloudGrain(p/784.,.79);
     float streak=.36+.64*smoothstep(.22,.62,.65*wisps.g+.35*wisps.r);
@@ -49,6 +50,77 @@ vec3 rainDistanceColour(vec3 horizon,float core,float air){
 // Integrate the same periodic map that sets rain at the observer's position.
 // This lives in the existing low resolution sky pass. No screen overlays,
 // new samplers or passes. Clouds, the sky and its reflections all see it.
+export const showerVeil=/*glsl*/`
+// Intersect the actual sloping rain column first. Sampling only the chord
+// keeps narrow shafts continuous without tracing the entire horizon.
+vec4 localShower(vec3 ray,float h,float mu,float reach){
+  if(rainFront<.001||reach<1.||heightASL>=baseHeight)return vec4(0.);
+  vec2 sweep=groundWind*${fallTime}.;
+  vec2 foot=origin.xz-sweep*(1.-heightASL/baseHeight);
+  vec2 trail=ray.xz+sweep*(h/baseHeight);
+  vec2 start=cellPoint(foot,showerCell);
+  vec2 path=layerAxes(trail)*showerCell.zw;
+  float a=max(1.e-12,dot(path,path));
+  float b=dot(start,path);
+  float disc=b*b-a*(dot(start,start)-1.);
+  if(disc<=0.)return vec4(0.);
+  float left=max(0.,(-b-sqrt(disc))/a);
+  float right=min(reach,(-b+sqrt(disc))/a);
+  if(h<-.00001)right=min(right,heightASL/-h);
+  if(right<=left)return vec4(0.);
+  float stride=(right-left)*.125;
+  // Follow a band of drops back to the same part of the parent cell,
+  // including when the view only clips its upper section. A column's
+  // projected width thus survives integration along many metres of rain.
+  float centre=max(0.,-b/a);
+  vec2 root=layerAxes(foot+trail*centre+flow.xz);
+  float altitude=clamp((heightASL+h*centre)/baseHeight,0.,1.);
+  vec3 uvw=vec3(root.x*.00124,root.y*.00041,.34+.024*altitude);
+  vec2 band=cloudGrain(uvw,.19);
+  vec2 fineBand=cloudGrain(uvw*vec3(4.713,1.702,1.38)+.031*band.g,.61);
+  float shafts=smoothstep(.11,.84,.38*band.g+.27*band.r+.21*fineBand.g+.14*fineBand.r);
+  float depth=0.;
+  float margin=0.;
+  for(int j=0;j<8;j++){
+    float d=left+(float(j)+.5)*stride;
+    float fall=clamp(1.-(heightASL+h*d)/baseHeight,0.,1.);
+    vec2 column=foot+trail*d;
+    float core=showerSource(column);
+    vec2 uv=layerAxes(column+flow.xz);
+    vec3 q=vec3(uv*vec2(.00161,.00054),.37+.03*fall);
+    vec2 curl=cloudGrain(q,.5);
+    vec2 fine=cloudGrain(q*vec3(5.3,1.78,1.47)+.044*curl.r,1.);
+    float streak=.59*curl.g+.23*curl.r+.18*fine.g;
+    float broken=smoothstep(.22,.7,streak+.3*core-.27*fall);
+    float humidity=smoothstep(-.17,.23,core+streak*.56-.56*fall);
+    float top=(heightASL+h*d-baseHeight)/layerDepth;
+    float density=core*(.31+.83*broken)*humidity*(1.-smoothstep(.0,.175,top));
+    depth+=density;
+    margin+=density*(1.-core);
+  }
+  float edge=margin/max(.001,depth);
+  float wet=1.-exp(-depth*stride*rainFront*(.0037+.005*shafts));
+  float lit=pow(max(0.,mu),5.);
+  float elevation=dot(solarDir,skyAxis);
+  float dusk=smoothstep(-.117,.04,elevation)*(1.-smoothstep(.067,.234,elevation));
+  float gap=1.-shafts;
+  float waterLight=.38+.39*edge+.24*gap+.36*(1.-altitude);
+  float daylight=smoothstep(-.043,.39,elevation);
+  vec3 mist=vec3(.078,.106,.159)*waterLight;
+  mist+=vec3(.121,.16,.199)*(1.-lit)*(.67+.54*edge);
+  // Forward scattering keeps a translucent silver foot beneath a cold
+  // deck, even when the observer stands in the rain shadow.
+  float silver=pow(max(0.,mu),14.)*daylight*(1.-.76*altitude);
+  mist+=vec3(.274,.241,.179)*silver*(.71+.29*gap);
+  vec3 warm=vec3(.091,.059,.053)+vec3(.42,.161,.064)*
+    (.55*edge+.34*gap+.42*(1.-altitude));
+  mist=mix(mist,warm,dusk*lit);
+  mist*=1.-.31*smoothstep(.16,1.12,altitude);
+  mist+=vec3(.165,.173,.18)*midCover*daylight*(.96-.42*altitude);
+  mist*=1.-.94*night;
+  return vec4(mist,wet);
+}
+`;
 export const rainVeil=/*glsl*/`
 vec3 showerLight(vec3 background,vec3 ray,float h,float mu,float reach,float clear){
   float wet=max(rainFront,.66*snowfall);

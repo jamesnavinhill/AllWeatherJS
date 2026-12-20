@@ -40,4 +40,16 @@ export function illuminate(s,latitude,north){
   c.b=.037+light*(.631-.247*evening)*(1-haze)+tone*haze*1.091;
   s.sunlight=day*(1-.82*overcast)*(1-.88*s.rain)*(1-.77*s.snow)*(1-.92*s.fog);
   s.ambient=.065+.51*(1-night)*(.82+.18*day)*reflect;
+  if(s.cloudscape&&!s.passage){
+    // A thick local deck suppresses diffuse fill. The direct beam is
+    // still available to the patches that the sun map leaves exposed.
+    const bank=s.cloudscape.shelf*smooth(.28,.74,s.clouds);
+    const fill=(1-.85*bank)*(.33+.67*smooth(-.04,.23,sun.y));
+    const scattered=1-(1-fill)*(1-night);
+    c.r*=scattered;c.g*=scattered;c.b*=scattered;
+    s.ambient*=scattered;
+    const sheet=s.cloudscape.stratus*Math.min(1,s.clouds/.15);
+    s.sunlight*=smooth(-.029,.146,sun.y)*Math.exp(-2.36*sheet);
+    s.ambient+=.082*sheet*day*(1-bank);
+  }
 }

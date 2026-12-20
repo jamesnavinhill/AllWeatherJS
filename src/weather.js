@@ -1,10 +1,13 @@
 import {coverageMap} from './weather/coverage.js';
 import {columnRate,rainSource} from './weather/column.js';
+import {prepareCloudscape,showerRate} from './weather/cloudscape.js';
 import {nextWeather} from './weather/forecast.js';
 import {illuminate} from './weather/solar.js';
 import {lightning} from './weather/lightning.js';
 
 export {createStormFront} from './storm-front.js';
+export {createStrikeTimeline} from './weather/strikes.js';
+export {createVortex} from './weather/vortex.js';
 export {sunPosition} from './weather/solar.js';
 export {nextWeather} from './weather/forecast.js';
 
@@ -51,7 +54,7 @@ function amount(dt,previous,goal,wets,dries){
 export function createWeather({
   preset='fair',hour=17+40/60,day=225,latitude=39,north=0,season=0,
   direction=249,seed=0,timeScale=1,forecastEvery=0,localRain=false,
-  transition=3,flashes=true,onLightning,stormFront=null,rainbow=0
+  transition=3,flashes=true,onLightning,stormFront=null,rainbow=0,cloudscape=null
 }={}){
   if(![hour,day,latitude,north,season,direction,seed,timeScale,forecastEvery,transition,rainbow].every(Number.isFinite)||
     Math.abs(latitude)>90||!Number.isInteger(season)||season<0||season>3||
@@ -78,6 +81,7 @@ export function createWeather({
     passage:null,strike:null,front:goal.rain,charge:0,flash:{id:0,x:0,y:0,z:0,time:-2,strength:0},
     wetness:goal.rain,leafWater:goal.rain,fabric:goal.rain,snowCover:goal.snow
   };
+  if(cloudscape!=null)s.cloudscape=prepareCloudscape(cloudscape,s.flow);
   function wind(){
     s.wind=clamp(s.speed/7.5,0,2);
     // Downwind bearing, clockwise from -Z. Near-ground drop velocity
@@ -176,11 +180,13 @@ export function createWeather({
       s.time=next;
       if(next>=stop-1e-9){
         active=null;s.passage=s.strike=null;s.charge=0;s.flash.strength=0;
+        if(s.cloudscape?.shower)s.rain=s.front*rainFactor(observer);
       }
     }
     if(dt===0||s.time<end)step(end-s.time,observer);
   }
   function rainFactor(observer){
+    if(s.cloudscape?.shower&&!active)return showerRate(s,observer?.x??0,observer?.z??0);
     return map&&s.front>0?columnRate(rainSource(map,observer?.x??0,observer?.z??0,s.flow,s.windX,s.windZ)):1;
   }
   function set(value,{immediate=false}={}){
@@ -195,6 +201,7 @@ export function createWeather({
       Object.assign(s,patch);
       if('rain' in patch)s.front=patch.rain;
       wind();
+      if(s.cloudscape?.shower)s.rain=s.front*rainFactor(eye);
       if(flashes&&s.storm<.15)flash(s);
       illuminate(s,latitude,north);
     }
@@ -227,9 +234,10 @@ export function createWeather({
   function setDirection(degrees){
     if(!Number.isFinite(degrees))throw new TypeError('Expected a finite bearing');
     bearing=wrap(degrees,360)*Math.PI/180;
-    if(active)update(0,eye);else wind();
+    if(active||s.cloudscape?.shower)update(0,eye);else wind();
   }
   if(stormFront!==null)setStormFront(stormFront);else update(0);
+  if(s.cloudscape?.shower)s.wetness=s.leafWater=s.fabric=s.rain;
   return {state:s,set,setHour,setDirection,setStormFront,update,
     get stormFront(){return active},get preset(){return name}};
 }

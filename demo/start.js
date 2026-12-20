@@ -1,4 +1,5 @@
 import {presets} from '../src/weather.js';
+import {skies} from './skies.js';
 
 // Each plate fixes the solar calendar, cloud field and initial camera.
 // The same setting remains active across all three camera distances.
@@ -27,8 +28,9 @@ export function initialScene(search){
       hour:search.has('time')?initialWeather(search).hour:moment.hour};
   }
   const legacy=['preset','time','clouds','rain','speed','snow','fog'].some(k=>search.has(k));
-  const season=Object.hasOwn(moments,supplied)?supplied:!supplied&&!legacy&&view==='valley'?'autumn':null;
-  const moment=moments[season];
+  const sky=search.get('sky');
+  const season=Object.hasOwn(skies,sky)?sky:Object.hasOwn(moments,supplied)?supplied:!supplied&&!legacy&&view==='valley'?'autumn':null;
+  const moment=moments[season]??skies[season];
   const snowfall=!search.has('preset')&&overrides(search,'snow').snow!==undefined;
   const curated=!!moment&&!search.has('preset')&&(!snowfall||moment.preset==='snow');
   const base=initialWeather(search);

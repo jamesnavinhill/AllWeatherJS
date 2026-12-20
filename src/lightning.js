@@ -90,7 +90,7 @@ export function createLightning({scene,seed=1,groundAt}={}){
     inverse.copy(scene.matrixWorld).invert()
     camera.getWorldPosition(eye)
     aim.set(sx,ground,sz).sub(eye)
-    const worldWidth=Math.min(2.7,Math.max(.58,aim.length()*.00151))
+    const worldWidth=Math.min(3.9,Math.max(.64,aim.length()*.00212))
     quads=0
     for(let i=0;i<segments.length;i++){
       const s=segments[i]
@@ -102,13 +102,13 @@ export function createLightning({scene,seed=1,groundAt}={}){
       normal.crossVectors(tangent,aim)
       if(normal.lengthSq()<1e-10)normal.crossVectors(tangent,Math.abs(tangent.y)>.9?east:up)
       normal.normalize()
-      const width=worldWidth*(s.level===0?1.39:.55+s.power*.37)
+      const width=worldWidth*(s.level===0?1.53:.59+s.power*.43)
       // A short overlap closes acute bends without dissolving the forks.
       A.addScaledVector(tangent,-width*.4);B.addScaledVector(tangent,width*.4)
       strip(width)
       // Round the halo in the view plane. Its light is proportional to
       // segment length, so overlapping bends have no bright square seams.
-      const radius=width*(s.level===0?8.8:5.5)
+      const radius=width*(s.level===0?7.3:5.1)
       tangent.crossVectors(aim,normal).normalize()
       A.addScaledVector(tangent,-radius*.83);B.addScaledVector(tangent,radius*.83)
       strip(radius,true)
@@ -116,7 +116,7 @@ export function createLightning({scene,seed=1,groundAt}={}){
       // The upper end is embedded in the cloud. Let it emerge gradually
       // through the illuminated underside instead of ending in midair.
       const veil=sat(((sy-s.a.y)/Math.min(102,(sy-ground)*.26)-.46)/.54)
-      energy[i]=veil*veil*s.power*(s.level===0?1:s.level===1?.294:s.level===2?.172:.091)
+      energy[i]=veil*veil*s.power*(s.level===0?1:s.level===1?.416:s.level===2?.234:.113)
     }
     // Sample the broad tail of the scattering profile more sparsely.
     // The local quads respect foreground depth without a screen blur.
@@ -166,7 +166,7 @@ export function createLightning({scene,seed=1,groundAt}={}){
     lastAge=age;lastBolt=bolt
     const leader=hit?.leader??1,stroke=hit?.returnStroke??bolt
     const impact=hit?.impact??bolt
-    const branchFade=.085+.915*Math.exp(-Math.max(0,age)*10.)
+    const branchFade=.102+.898*Math.exp(-Math.max(0,age)*8.6)
     for(let i=0;i<segments.length;i++){
       const s=segments[i],fork=s.level!==0
       const length=sat((leader-s.t0)/Math.max(.003,s.t1-s.t0))
@@ -175,7 +175,7 @@ export function createLightning({scene,seed=1,groundAt}={}){
       const first=age<0?bolt*(fork?2.36:4.7):.023*(1-rising)
       const k=energy[i]*length*(first+fade*rising*(1.17*bolt+6.85*stroke))
       paint(i*2,k,.837,.893,1.)
-      paint(i*2+1,k*scatter[i]*(fork?.154:.225),.306,.448,1.)
+      paint(i*2+1,k*scatter[i]*(fork?.15:.188),.306,.448,1.)
     }
     for(let i=0;i<bloom.length;i++){
       const b=bloom[i],rise=sat((age+.001-(1-b.t)*.014)*295)

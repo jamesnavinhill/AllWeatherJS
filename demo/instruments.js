@@ -1,3 +1,5 @@
+import {createSnowTrim} from './station-ice.js'
+
 // The transport shares the scene clock. The small display reads the actual
 // weather audio bus when it is on. Otherwise it shows wind and precipitation.
 export function createMeter(canvas){
@@ -45,6 +47,7 @@ export function createMeter(canvas){
 // A phone paints each glass rim and its label together. A tap never has to
 // wait for the next cloud or precipitation frame to show a response.
 export function touchGlass(){
+  const trim=createSnowTrim(true)
   const drop=document.createElement('i')
   drop.className='touch-drop'
   drop.setAttribute('aria-hidden','true')
@@ -62,8 +65,9 @@ export function touchGlass(){
       {transform:'scale(1)',opacity:0}
     ],{duration:280,easing:'ease-out'})
   }
-  function update(state){
-    const value=state.snow>.1?'ice':state.rain>.11?'rain':state.sunset>.77?'gold':'day'
+  function update(state,camera,dt,playing){
+    const film=trim.update(state,dt,playing,quiet.matches)
+    const value=film.ice>.1?'ice':film.liquid>.11?'rain':state.sunset>.77?'gold':'day'
     if(value!==skin){
       skin=value
       document.body.dataset.weather=skin
@@ -73,9 +77,9 @@ export function touchGlass(){
   addEventListener('pointerdown',tap,{passive:true,capture:true})
   function dispose(){
     removeEventListener('pointerdown',tap,true)
-    wave?.cancel();drop.remove()
+    wave?.cancel();drop.remove();trim.dispose()
     document.body.classList.remove('touch-glass')
     delete document.body.dataset.weather
   }
-  return {update,dispose,refresh(){},reset(){}}
+  return {update,dispose,refresh:trim.refresh,reset:trim.reset,film:trim.film}
 }

@@ -26,19 +26,32 @@ vec3 glassSample(vec2 p){
 }
 // Fine ice plates grow in from exposed edges. Crystals stay fixed to the
 // glass when panning, and their boundaries recede first during a thaw.
-vec2 hoarfrost(vec2 p,float depth,vec2 n,float ice){
+vec4 hoarfrost(vec2 p,float depth,vec2 n,float ice){
   vec2 uv=p+bevel.z;
-  float field=.55*grainGlass(.046*uv)+.32*grainGlass(.135*uv)+.13*grainGlass(.71*uv);
-  vec2 lattice=(uv+field*2.)*.145;
-  vec2 st=vec2(lattice.x+lattice.y*.57735,lattice.y*1.1547);
-  float planes=abs(fract(st.x)-.5)+abs(fract(st.y)-.5)+abs(fract(st.x-st.y)-.5);
-  float grain=seedGlass(floor(uv*1.36));
-  float veins=1.-smoothstep(.0,.13,abs(planes-.5));
-  float bank=(.6-.26*n.y+.24*abs(n.x))*(1.9+13.*field+2.*grain);
-  float line=ice*bank-2.-depth;
-  float frost=smoothstep(-1.65,.86,line);
-  float bright=frost*(.09+.45*field+.19*grain+.51*veins);
-  return vec2(frost,bright);
+  vec2 fold=vec2(grainGlass(.037*uv),grainGlass(.063*uv+17.))-.5;
+  float grain=seedGlass(floor(uv*1.18));
+  float field=.53+fold.x*.55+fold.y*.46+.29*(grainGlass(.24*uv)-.5);
+  // Fold a perturbed field onto the nearest of six growth axes. A thin
+  // backbone and angled branches pick up light further into the glass.
+  vec2 v=uv+fold*6.;
+  vec2 q=vec2(.927*v.x-.375*v.y,.375*v.x+.927*v.y)*.048;
+  vec2 cell=floor(q);
+  vec2 xy=fract(q)-.5;
+  xy+=vec2(seedGlass(cell),seedGlass(cell+37.1))*.22-.11;
+  vec2 a=abs(xy);
+  float along=max(a.x,.5*a.x+.866*a.y);
+  float side=min(a.y,abs(.866*a.x-.5*a.y));
+  float stem=1.-smoothstep(.006,.042,side);
+  float barb=abs(fract((along-.57*side)*9.3)-.5);
+  float needles=(1.-smoothstep(.04,.31,barb))*(1.-smoothstep(.018,.138,side));
+  float fern=max(stem,needles)*(1.-smoothstep(.17,.48,along));
+  float size=min(1.,pane.w/27.);
+  float reach=(.86-.33*n.y+.35*abs(n.x))*(.8+size*.38);
+  float line=ice*reach*(2.+15.*field+4.*fern+1.9*grain)-2.35-depth;
+  float frost=smoothstep(-3.,2.2,line);
+  float bright=.048+.4*field+.27*grain+.56*fern;
+  vec2 tilt=fold*.74+xy*.35+sign(xy)*fern*.29;
+  return vec4(frost,bright,tilt*frost);
 }
 // Sparse beads collect at the lip and slide under gravity and light wind.
 // A moving cell carries both the refracting normal and the highlight.
@@ -46,28 +59,32 @@ vec3 onGlass(vec2 p,float wet){
   float col=floor(p.x/13.);
   float slide=seedGlass(vec2(col,13.7));
   float time=climate.z;
-  vec2 grid=vec2(p.x,p.y-time*(.6+slide*slide*7.6))/vec2(13.,15.);
+  vec2 grid=vec2(p.x,p.y-time*(.6+slide*slide*11.6))/vec2(13.,15.);
   vec2 id=floor(grid);
   float size=seedGlass(id+8.13);
   vec2 jitter=vec2(seedGlass(id),seedGlass(id+6.6))-.5;
   vec2 v=(fract(grid)-.5-jitter*.52)*vec2(13.,15.);
   v.x-=climate.w*v.y*.035;
   v.y*=.77+.22*slide;
-  float r=(.76+1.86*size*size)*smoothstep(.0,.44,wet-.68*(1.-size));
+  float r=(.76+2.42*size*size)*smoothstep(.0,.44,wet-.68*(1.-size));
   float dist=length(v);
   float amount=1.-smoothstep(r-.26,r+.45,dist);
   return vec3(v/max(.25,r),1.)*(amount*smoothstep(.15,.55,r));
 }
-// The play wheel and the two rows share one continuous polished outline.
+// The shoulder leaves the wheel on its tangent and levels out before
+// the keys. A smooth union of two boxes would bulge past the pane here.
 float glassBody(vec2 p){
   float r=pane.w-.8;
   vec2 c=p+vec2(pane.z-r,0.);
   float wheel=length(c)-r;
+  if(c.x<.18*r)return wheel;
+  float t=clamp(c.x/r-.24,0.,1.);
+  float height=r*(.835+(.13577+.02432*t)*(1.-t)*(1.-t));
+  float neck=(abs(c.y)-height)*(.971+.029*t);
+  if(c.x<1.24*r)return mix(wheel,neck,smoothstep(.18,.31,c.x/r));
   float corner=r*.39;
-  vec2 q=abs(p-vec2(r*.5,0.))-vec2(pane.z-.5*r,r*.835)+corner;
-  float rack=min(max(q.x,q.y),0.)+length(max(q,vec2(0.)))-corner;
-  float h=max(.0,1.-abs(rack-wheel)/(r*.6));
-  return min(rack,wheel)-h*h*r*.15;
+  vec2 q=vec2(p.x-pane.z,abs(p.y)-r*.835)+corner;
+  return min(max(q.x,q.y),0.)+length(max(q,vec2(0.)))-corner;
 }
 void main(){
   vec2 P=vec2(uvSky.x,1.-uvSky.y)*screenSize.xy;
@@ -99,11 +116,11 @@ void main(){
   float crest=exp(-u*u);
   float dip=exp(-(u+1.1)*(u+1.1)/2.56);
   vec2 contact=-dir*(dent*rr*.018+(-2.*u*crest+.43*(u+1.1)*dip)*wave.y*.39);
-  vec2 ice=vec2(0.);
+  vec4 ice=vec4(0.);
   vec3 bead=vec3(0.);
-  if(climate.x>.005&&depth<16.)ice=hoarfrost(p,depth,n,climate.x);
-  if(climate.y>.005&&depth<14.)bead=onGlass(p+bevel.z,climate.y)*(1.-smoothstep(6.,14.,depth));
-  vec2 slope=n*tilt+contact+bead.xy*.89;
+  if(climate.x>.005&&depth<32.)ice=hoarfrost(p,depth,n,climate.x);
+  if(climate.y>.005&&depth<22.)bead=onGlass(p+bevel.z,climate.y)*(1.-smoothstep(8.,22.,depth));
+  vec2 slope=n*tilt+contact+bead.xy*.89+ice.zw;
   slope*=min(1.,.959/max(length(slope),.0001));
   vec3 N=vec3(slope,sqrt(1.-dot(slope,slope)));
   vec3 ray=refract(vec3(0.,0.,-1.),N,.685);
@@ -145,8 +162,17 @@ void main(){
     float groove=exp(-pow(abs(depth-3.)*1.13,2.));
     float lip=exp(-pow(abs(depth-4.1)*1.48,2.));
     colour=colour*(1.-.49*groove)+radiance*lip*(.032-.019*k);
+    vec2 hub=p+vec2(pane.z-pane.w,0.);
+    float seam=length(hub)-pane.w*1.006;
+    float fade=smoothstep(.61,.95,hub.x/pane.w)*smoothstep(4.,12.,depth);
+    colour*=1.-.55*fade*exp(-abs(seam)*1.21);
+    colour+=radiance*fade*.095*exp(-abs(seam-1.42)*1.75);
   }
-  colour=mix(colour,vec3(.52,.77,1.)*(.058+ice.y*(.57+.26*sun)),ice.x*(.47+.43*shell));
+  float chill=climate.x*(.53+.47*s);
+  colour=mix(colour,colour*vec3(.67,1.05,1.31)+vec3(.008,.04,.074),chill*(1.-bevel.y));
+  vec3 rime=vec3(.43,.75,1.)*(.024+ice.y*(.47+.26*sun));
+  rime+=radiance*max(0.,ice.y-.59)*(.65+.25*flash);
+  colour=mix(colour,rime,ice.x*(.54+.33*shell));
   gl_FragColor=vec4(colour*(1.-dent*.16),edge);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

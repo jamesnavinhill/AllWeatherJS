@@ -92,11 +92,13 @@ try{
   const defaultTime=await text('hour-value');
   assert.equal(await text('wind-now'),'7.6');
   assert.ok(await control('hour').evaluate(el=>el.getBoundingClientRect().width>100));
-  assert.ok(await page.locator('.deck').evaluate(deck=>{
+  const dialFits=()=>page.locator('.deck').evaluate(deck=>{
     const play=deck.querySelector('#play').getBoundingClientRect(),body=deck.getBoundingClientRect();
-    const gap=deck.querySelector('#moments').getBoundingClientRect().left-play.right;
-    return Math.abs(play.x+.5*play.width-body.x-.5*body.height)<1 && gap>24;
-  }),'Round transport is off centre or lacks clearance');
+    const first=Math.min(...['#moments','#view'].map(id=>deck.querySelector(id).getBoundingClientRect().left));
+    return Math.abs(play.x+.5*play.width-body.x-.5*body.height)<1 &&
+      first-play.right>24 && first-body.left-body.height>=7;
+  });
+  assert.ok(await dialFits(),'Round transport is off centre or lacks clearance');
 
   // The valley starts in autumn. The three groups expose pressed buttons.
   assert.equal(await page.url(),url);
@@ -193,7 +195,39 @@ try{
     if(previousMoment)assert.ok(!frame.equals(previousMomentFrame),'Changing a seasonal moment should change the view');
     previousMoment=season;previousMomentFrame=frame;
   }
+  assert.equal(await active('banks'),'seasons');
+  assert.equal(await page.locator('.library #programs #banks button[aria-controls="moments"]').count(),2);
+  assert.equal(await page.locator('.library #programs > #front').count(),1);
+  await click('skies');
+  assert.equal(await active('banks'),'skies');
+  assert.equal(await active('moments'),'rays');
+  assert.equal(await group('moments').locator('button').count(),6);
+  for(const sky of ['drift','shelf','rays','veil','prism','embers']){
+    await choose('moments',sky);
+    const params=new URL(page.url()).searchParams;
+    assert.equal(params.get('sky'),sky);
+    assert.equal(params.has('season'),false);
+    const frame=await shot();
+    assert.ok(frame.length>5000&&!frame.equals(previousMomentFrame),'Expected a new sky for '+sky);
+    previousMomentFrame=frame;
+  }
+  await choose('moments','prism');
+  await openPanel();
+  assert.equal(await text('phase'),'Shower');
+  const wet=await shot();
+  await input('rain',0);
+  assert.ok(!(await shot()).equals(wet),'Clearing the shower should also remove the bow');
+  await closePanel();
+  await click('seasons');
+  assert.equal(await active('banks'),'seasons');
+  assert.equal(await active('moments'),'blue');
+  assert.ok(!new URL(page.url()).searchParams.has('sky'));
+  await click('skies');
+  assert.equal(await active('moments'),'prism');
+  await click('skies');
+  assert.equal(await active('moments'),'prism','The active switch must not restart the weather');
   await click('front');
+  assert.equal(await active('banks'),'seasons');
   assert.equal(await attr('front','aria-pressed'),'true');
   assert.equal(await active('moments'),'autumn');
   await click('play');
@@ -265,8 +299,16 @@ try{
   assert.equal(await page.locator('select').count(),0);
 
   // Narrow portrait, small portrait and landscape controls stay on screen.
-  for(const [width,height] of [[390,844],[320,568],[480,320],[812,375]]){
+  for(const [width,height] of [[390,844],[320,568],[480,320],[568,320],[812,375],[653,560],[760,590]]){
     await page.setViewportSize({width,height});await idle();
+    if(width>=556)assert.ok(await dialFits(),'The first keys encroach on the dial at '+width+' × '+height);
+    assert.ok(await group('programs').evaluate(group=>{
+      const box=el=>el.getBoundingClientRect();
+      const row=box(document.querySelector('#moments')),tab=box(group);
+      return tab.left>=row.left-1&&tab.right<=row.right+1&&tab.top>0&&
+        tab.bottom<=row.top&&row.top-tab.bottom<10&&
+        [...group.querySelectorAll('button')].every(b=>b.scrollWidth<=b.clientWidth+1&&box(b).height>=24);
+    }),'Scene groups and storm front should be attached to the keys at '+width+' × '+height);
     assert.ok(await control('open').isVisible());
     assert.ok(await group('view').isVisible());
     const fits=await group('view').evaluate(el=>{
@@ -355,9 +397,22 @@ try{
   await winter.tap();
   assert.equal(await winter.getAttribute('data-responded'),'true','Touch feedback did not start on pointerdown');
   assert.equal(await winter.getAttribute('aria-pressed'),'true');
+  await phone.waitForSelector('.frosted .deck .snow-trim:visible');
+  assert.ok(await phone.locator('.snow-trim').evaluateAll(layers=>layers.length===1&&layers.every(canvas=>{
+    const bank=canvas.getBoundingClientRect(),parent=canvas.parentElement.getBoundingClientRect();
+    return Math.abs(bank.width-parent.width)<1&&bank.top<parent.top&&bank.bottom>parent.bottom&&
+      getComputedStyle(canvas).pointerEvents==='none'&&canvas.getAttribute('aria-hidden')==='true';
+  })),'Snow should follow the entire station without intercepting taps');
+  await phone.locator('#skies').tap();
+  assert.equal(await phone.locator('#skies').getAttribute('aria-pressed'),'true');
+  await phone.locator('#seasons').tap();
+  assert.equal(await winter.getAttribute('aria-pressed'),'true');
+  await phone.locator('#moments [data-value="summer"]').tap();
+  await phone.waitForSelector('.snow-trim:visible',{state:'hidden'});
+  assert.equal(await phone.locator('body.frosted').count(),0);
   await phone.close();
   assert.deepEqual(errors,[]);
-  console.log('PASS',renderer,production?'production':'development','six scenes, storm playback, three views, share/reset, weather extremes, desktop dial and first touch after mobile resize');
+  console.log('PASS',renderer,production?'production':'development','twelve scenes, storm playback, three views, share/reset, weather extremes, desktop dial and first touch after mobile resize');
   if(warnings.length)console.log('Browser warnings',Array.from(new Set(warnings)).map(s=>s.slice(0,200)));
 }finally{
   await browser?.close();

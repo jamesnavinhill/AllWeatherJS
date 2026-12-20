@@ -11,6 +11,7 @@
   --right: max(var(--pad), env(safe-area-inset-right));
   --key: 2.55rem;
   --deck: 7.72rem;
+  --crown: 2.76rem;
   --length: min(72rem, calc(100vw - var(--left) - var(--right)));
   --gap: .36rem;
   --warm: #ffdf9c;
@@ -70,23 +71,8 @@ h1 b { color: #ffe3a7; font-weight: 480; margin-left: .038em }
 #trailer::before { content: ""; height: 1.03em; margin: 0 .58em 0 1.05em; border-left: 1px solid #fff9 }
 #trailer svg, #lightning-film svg { width: .92em; height: .92em; filter: drop-shadow(0 1px 3px #010613dd) }
 #lightning-film { margin-left: .72em }
-@media (max-width: 594px) { #lightning-film { display: none } }
-#front {
-  margin-left: .72rem; width: 8.04rem; height: 2.48rem; gap: .34rem;
-  font-size: .94rem; font-weight: 580; overflow: hidden;
-}
-#front svg { width: 1.24rem; height: 1.24rem }
-#front[aria-pressed=true] { color: #ffedc1 }
-#front[aria-pressed=true]::after {
-  content: ""; position: absolute; bottom: 2px; left: 10%; width: 80%; height: 2px;
-  background: #ffda8f; transform: scaleX(var(--progress,0)); transform-origin: left;
-}
-#front:hover { color: #fff3cc; background-color: #ffe1a01a }
-@media (max-width: 387px) {
-  header h1 { font-size: 1.08rem }
-  #trailer::before { margin: 0 .24rem 0 .52rem }
-  #front { width: 7.38rem; margin-left: .24rem; font-size: .88rem; gap: .12rem }
-}
+@media (max-width: 430px) { #lightning-film { display: none } }
+@media (max-width: 353px) { header h1 { font-size: 1.15rem } }
 .deck {
   position: fixed; left: 50%; transform: translateX(-50%); bottom: var(--bottom);
   width: var(--length); height: var(--deck); display: grid; align-items: center;
@@ -116,8 +102,50 @@ nav button[aria-pressed=true], nav button[aria-expanded=true] {
 #view svg { width: 1.3em; height: 1.1em }
 #view button[aria-pressed=true] svg { color: #b7eeff }
 #view button:last-child svg { width: 1.12em }
+.library { grid-area: seasons; position: relative; height: 100%; min-width: 0 }
+#programs {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(100% + .26rem);
+  width: min(100%, 28rem); height: var(--crown); padding: .34rem min(2.16rem, 8%) .14rem;
+  display: flex; align-items: stretch; gap: .24rem;
+}
+#programs .shoulder {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  filter: drop-shadow(0 -2px 3px #01112452); pointer-events: none;
+}
+#banks { display: flex; flex: 1.78; gap: .18rem }
+#banks button { flex: 1 }
+#banks #seasons { flex: 1.22 }
+#programs button {
+  white-space: nowrap; gap: .36rem; font-size: .965rem; font-weight: 580;
+  border-radius: 1.1rem 1.1rem .42rem .42rem; color: #bfd1e1;
+}
+#programs button svg { width: 1.32em; height: 1.32em }
+#banks button[aria-pressed=true] {
+  color: #fff; background: linear-gradient(174deg,#75c2e7aa,#2a638ca8 53%,#15334c90);
+  box-shadow: inset 0 1px 1px #e2fbffd4, inset 0 0 0 1px #abedff40, 0 2px 4px #0108177d;
+}
+#banks button[aria-pressed=true]::after {
+  content: ""; position: absolute; bottom: 0; left: 18%; width: 64%; height: 2px;
+  background: linear-gradient(90deg,transparent,#9eefff 25%,#d1feff 50%,#9eefff 75%,transparent);
+  box-shadow: 0 0 7px #20bbff8a;
+}
+#banks button[aria-pressed=false]:hover { color: #fff; background-color: #b6e4ff18 }
+#programs #front {
+  flex: 1.14; color: #ffe8ad;
+  background: linear-gradient(170deg,#af885535,#191b2585);
+  box-shadow: inset 0 1px 1px #ffe6aa57, inset 0 0 0 1px #ffc47230;
+}
+#programs #front:hover { color: #fff3cc; background-color: #ffe1a028 }
+#programs #front[aria-pressed=true] {
+  color: #fff6cf; background: linear-gradient(170deg,#c77934ba,#713515aa);
+  box-shadow: inset 0 1px 2px #fff3c1b0, 0 0 8px #fe993a34;
+}
+#front[aria-pressed=true]::after {
+  content: ""; position: absolute; bottom: 0; left: 10%; width: 80%; height: 2px;
+  background: #ffda8f; transform: scaleX(var(--progress,0)); transform-origin: left;
+}
 #moments {
-  grid-area: seasons; display: grid; grid-template-columns: 1fr 1.24fr 1fr 1fr .93fr .93fr;
+  display: grid; grid-template-columns: 1fr 1.24fr 1fr 1fr .93fr .93fr;
   height: 100%; gap: var(--gap);
 }
 .moment {
@@ -177,8 +205,8 @@ input::-moz-range-thumb { width: var(--thumb); height: var(--thumb); border-radi
 #hour::-moz-range-thumb { opacity: 0 }
 #panel {
   position: fixed; z-index: 3; right: calc(50% - var(--length)/2);
-  bottom: calc(var(--bottom) + var(--deck) + .42rem); width: min(23rem, var(--length));
-  max-height: calc(100dvh - var(--deck) - var(--bottom) - 1.56rem);
+  bottom: calc(var(--bottom) + var(--deck) + var(--crown)); width: min(23rem, var(--length));
+  max-height: calc(100dvh - var(--deck) - var(--bottom) - var(--crown) - 1.14rem);
   border-radius: 1.35rem; padding: .86rem 1rem 1rem;
   overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
   background: linear-gradient(155deg,#212c39dd,#121824e8);
@@ -216,7 +244,7 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
   header a:hover { color: #fff4d2 }
 }
 @media (max-width: 803px) {
-  .deck { grid-template-columns: 4.65rem 16.4rem minmax(0,1fr) 7.8rem; gap: .3rem .47rem; padding-inline: 1.45rem .88rem }
+  .deck { grid-template-columns: 4.65rem 16.4rem minmax(0,1fr) 8.04rem; gap: .3rem .47rem; padding-inline: 1.45rem .88rem }
   nav { padding-left: .24rem; gap: 0 }
   .moment { font-size: .93rem; gap: .28em }
   #view { font-size: .91rem }
@@ -225,10 +253,6 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
   #moments { grid-template-columns: repeat(6,minmax(0,1fr)) }
   .moment small { display: block !important; font-size: 1em }
   .moment span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
-}
-@media (max-width: 796px) and (min-width: 653px), (min-width: 556px) and (max-width: 795px) and (max-height: 480px) {
-  .moment { flex-direction: column; font-size: .8rem; gap: .02em }
-  .season-icon { width: 1.22em; height: 1.22em }
 }
 @media (max-width: 652px) and (min-height: 481px) {
   :root { --deck: 11.46rem; --length: min(33rem,calc(100vw - var(--left) - var(--right))); --bottom: max(12px,env(safe-area-inset-bottom)) }
@@ -239,6 +263,9 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
     padding: .66rem .75rem .58rem; border-radius: 1.88rem; gap: .27rem .54rem;
   }
   .moment { flex-direction: column; font-size: clamp(.74rem,2.95vw,.92rem); gap: 2px }
+  :root { --crown: 3.14rem }
+  #programs { bottom: calc(100% + .17rem) }
+  #programs button { font-size: clamp(.85rem, 3.66vw, 1rem); gap: .22rem }
   .season-icon { width: 1.48em; height: 1.48em }
   #view { height: 2.67rem }
   #view svg { width: 1em; height: 1em }
@@ -275,7 +302,10 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
 @media (max-height: 480px) {
   :root { --top: max(8px,env(safe-area-inset-top)); --bottom: max(6px,env(safe-area-inset-bottom)); --deck: 6.7rem; --gap: .23rem }
   h1 { font-size: 1.12rem }
-  .deck { grid-template-columns: 4.14rem 15.1rem minmax(0,1fr) 7.8rem; gap: .18rem .34rem; padding: .75rem .84rem .75rem 1.23rem }
+  :root { --crown: 2.48rem }
+  #programs { bottom: calc(100% + .12rem) }
+  #programs button { font-size: .9rem; gap: .21rem }
+  .deck { grid-template-columns: 4.14rem 15.1rem minmax(0,1fr) 8rem; gap: .18rem .34rem; padding: .75rem .84rem .75rem 1.23rem }
   .moment, #view { font-size: .9rem }
   #panel { width: min(97vw,576px); right: 50%; transform: translateX(50%);
     display: grid; grid-template-columns: 1.05fr 1fr; column-gap: 1rem; align-items: center;
@@ -290,9 +320,9 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
 }
 @media (max-width: 643px) and (max-height: 480px) {
   #view svg { display: none }
-  .deck { grid-template-columns: 3.9rem 12.36rem minmax(0,1fr) 7.48rem }
+  .deck { grid-template-columns: 3.9rem 12.36rem minmax(0,1fr) 7.88rem }
   #clock { font-size: .93rem }
-  .orb { width: 2.52rem }
+  .orb { width: 2.46rem }
   .timeline { margin-inline: .19rem .72rem }
 }
 @media (max-width: 555px) and (max-height: 480px) {
@@ -314,22 +344,65 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
   nav { padding: 0; border-left: none }
   .moment { height: 100% }
   .orb { height: 2.5rem }
-  header h1, #trailer { display: none }
-  #front { margin-left: 0 }
 }
 @media (max-width: 429px) and (max-height: 480px) {
   #panel { display: block; width: min(94vw,328px) }
 }
-/* The surrounding dial and the two rows share a single continuous shell.
-   The centre of the wheel is half the height of the case from its left edge. */
+/* Keep the circular shoulder free of keys even in the compact two-row layout.
+   The first column includes the full dial, plus the clear glass to its right. */
+@media (min-width: 653px), (min-width: 556px) and (max-height: 480px) {
+  .deck {
+    --dial: 4.54rem;
+    --neck: .72rem;
+    --pitch: .65rem;
+    --views: 15.6rem;
+    --tools: 8.04rem;
+    grid-template-columns: calc(var(--deck) + var(--neck) - var(--pitch)) var(--views) minmax(0,1fr) var(--tools);
+    padding: 1.15rem 1.05rem 1.15rem 0;
+    column-gap: var(--pitch);
+  }
+  #play, .refracted #play {
+    isolation: isolate; width: var(--dial);
+    margin-left: calc((var(--deck) - var(--dial)) / 2);
+  }
+  #play::before, #play::after {
+    content: ""; pointer-events: none; position: absolute; border-radius: inherit;
+  }
+  #play::before {
+    inset: calc((var(--dial) - var(--deck)) / 2 + .75rem);
+    background: conic-gradient(from 180deg, #2878c6, #70e7ff calc(var(--day) * .63), #d6fcff var(--day),
+      #ffc163 var(--day) calc(var(--day) + 1.15%), #101e34 calc(var(--day) + 1.15%));
+    mask: radial-gradient(closest-side,transparent 92%,#000 93% 96%,transparent 97%);
+  }
+  #play::after {
+    inset: calc((var(--dial) - var(--deck)) / 2 + .54rem);
+    background: repeating-conic-gradient(from -1deg,#def0ff73 0 1.55deg,transparent 1.55deg 5deg),
+      repeating-conic-gradient(from -1deg,#e1f8ffae 0 2deg,transparent 2deg 15deg);
+    mask: radial-gradient(closest-side,transparent 92%,#000 93% 97%,transparent 98%);
+  }
+  .moment { font-weight: 560 }
+}
+@media (min-width: 556px) and (max-height: 480px) {
+  .deck {
+    --dial: 3.88rem; --neck: .54rem; --pitch: .48rem;
+    --views: clamp(12.1rem, 29vw, 15.1rem); --tools: 7.92rem;
+    padding-block: .99rem; padding-right: .89rem; row-gap: .3rem;
+  }
+  .orb { width: 2.46rem }
+  nav { padding-left: .22rem; gap: 0 }
+  #view { height: 2.24rem }
+}
+@media (min-width: 653px) and (max-width: 858px), (min-width: 556px) and (max-width: 858px) and (max-height: 480px) {
+  .moment { flex-direction: column; font-size: .8rem; gap: .02em }
+  .season-icon { width: 1.22em; height: 1.22em }
+}
 @media (min-width: 804px) and (min-height: 481px) {
   :root { --deck: 8.86rem; --gap: .45rem }
   .deck {
-    grid-template-columns: 6.2rem 17.8rem minmax(0,1fr) 8.72rem;
-    column-gap: 1.28rem; row-gap: .54rem;
-    padding: 1.43rem 1.15rem 1.43rem 1.655rem;
+    --dial: 5.55rem; --neck: 1.04rem; --pitch: 1.02rem; --views: 17.5rem; --tools: 8.72rem;
+    row-gap: .54rem; padding: 1.48rem 1.28rem 1.48rem 0;
   }
-  .moment { font-size: .957rem; gap: .44rem; border-radius: .99rem; font-weight: 560 }
+  .moment { font-size: .957rem; gap: .44rem; border-radius: .99rem }
   .season-icon { width: 1.48em; height: 1.48em }
   .refracted .moment {
     box-shadow: 0 1px 1px #e8faff35, 0 -1px 2px #000b, 0 2px 6px #0004;
@@ -339,7 +412,6 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
     box-shadow: 0 0 0 1px #301502cd, 0 0 0 2px #ffd58466, 0 0 .74rem #eb911d35;
   }
   #play, .refracted #play {
-    isolation: isolate; width: 5.55rem;
     background:
       radial-gradient(ellipse at 34% 10%,#ffffffaa,transparent 30%),
       radial-gradient(ellipse at 50% 103%,#d1fcff,#39d1ff99 20%,transparent 55%),
@@ -347,21 +419,6 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
     box-shadow: inset 0 1px 2px #e3faff, inset 0 -2px 3px #8cd8ffcc,
       inset 0 0 .48rem #61cfff9c, 0 0 0 .14rem #030e1c, 0 0 0 .23rem #87ccef91,
       0 2px 1px .29rem #0a1626, 0 4px .7rem #001120;
-  }
-  #play::before, #play::after {
-    content: ""; pointer-events: none; position: absolute; border-radius: inherit;
-  }
-  #play::before {
-    inset: -.9rem;
-    background: conic-gradient(from 180deg, #2878c6, #70e7ff calc(var(--day) * .63), #d6fcff var(--day),
-      #ffc163 var(--day) calc(var(--day) + 1.15%), #101e34 calc(var(--day) + 1.15%));
-    mask: radial-gradient(closest-side,transparent 92%,#000 93% 96%,transparent 97%);
-  }
-  #play::after {
-    inset: -1.11rem;
-    background: repeating-conic-gradient(from -1deg,#def0ff73 0 1.55deg,transparent 1.55deg 5deg),
-      repeating-conic-gradient(from -1deg,#e1f8ffae 0 2deg,transparent 2deg 15deg);
-    mask: radial-gradient(closest-side,transparent 92%,#000 93% 97%,transparent 98%);
   }
   #play svg { width: 36%; height: 36%; filter: drop-shadow(0 2px 1px #042444) drop-shadow(0 0 6px #91e6ff73) }
   nav {
@@ -410,6 +467,11 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
   #rate, #reset { font-size: .94rem; font-weight: 620 }
   #reset { margin-left: .13rem }
 }
+@media (min-width: 804px) and (max-width: 858px) and (min-height: 481px) {
+  .deck { --views: 16.6rem; --neck: .8rem; --pitch: .83rem }
+  .moment { font-size: .81rem; gap: 1px }
+  .season-icon { width: 1.43em; height: 1.43em }
+}
 @media (min-width: 888px) and (min-height: 481px) and (hover: hover) and (pointer: fine) {
   #scope { display: block; width: clamp(4rem,6.65vw,5.75rem); height: 1.61rem }
 }
@@ -422,7 +484,7 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
 .touch-glass[data-weather=gold] { --glint: #fff2ca88; --rim: #ffdb9c9e }
 .touch-glass[data-weather=rain] { --glint: #bbeaff91; --body: #0c1932ed }
 .touch-glass[data-weather=ice] { --glint: #e7fdffc7; --rim: #c5f4ffce; --body: #102a49e8 }
-.touch-glass .deck, .touch-glass #front {
+.touch-glass .deck {
   background: linear-gradient(165deg,#42627ded, #12293ee8 48%,var(--body) 80%,#203f5ded);
   box-shadow: inset 0 1px 1px var(--glint), inset 0 0 0 1px #bde8ff55,
     inset 0 -2px 2px #8fa9c680, 0 3px 11px #01102075;
@@ -434,6 +496,14 @@ h2 { text-align: center; font-size: 1.25rem; letter-spacing: -.028em }
 .touch-glass .moment[aria-pressed=true] {
   background: linear-gradient(160deg,#a16e3e,#614021 64%,#8d5d31);
   box-shadow: inset 0 1px 1px #fff3bd9e, inset 0 0 0 1px #ffd27bce, 0 0 5px #f3a13366;
+}
+.snow-trim {
+  position: absolute; z-index: 1; display: block; pointer-events: none;
+  left: 0; top: calc(-1 * var(--bank-pad)); width: 100%; height: calc(100% + 2 * var(--bank-pad));
+}
+.frosted #panel {
+  box-shadow: inset 0 4px 2px #e2f8ffe6, inset 0 7px 8px #87dbff80,
+    inset 0 1px 18px #98e3ff8c, inset 0 0 0 1px #bdefff, var(--shadow);
 }
 .touch-glass button:active:not(:disabled) { filter: brightness(1.38); transform: scale(.967); transition: none }
 .touch-drop {

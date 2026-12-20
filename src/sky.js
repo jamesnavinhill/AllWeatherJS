@@ -1,6 +1,6 @@
 import {Vector2,Vector3,Vector4,Color} from 'three';
 import {writeStormUniforms} from './storm-front.js';
-import {prepareSky,checkFields} from './prepare.js';
+import {prepareSky,prepareAtmosphere,checkFields,checkAtmosphere} from './prepare.js';
 import {createVolumeSky} from './clouds/sky.js';
 export {shadowLookup,airShafts} from './clouds/sunbeams.js';
 
@@ -17,6 +17,10 @@ function skyInputs(){
     cloud:scalar(),clock:scalar(),sunset:scalar(),night:scalar(),haze:scalar(),
     charge:scalar(),bow:scalar(),airTravel:scalar(),groundWind:{value:new Vector2()},
     discharge:{value:new Vector4(0,0,0,0)},
+    strata:{value:new Vector4(0,0,0,0)},aloft:{value:new Vector4(1,0,0,0)},
+    midCover:scalar(),
+    drySlot:{value:new Vector4(0,0,0,0)},showerCell:{value:new Vector4(0,0,0,0)},
+    vortexDisc:{value:new Vector4(0,0,0,0)},vortexTurn:{value:new Vector4(0,0,0,0)},
     stormAxis:{value:new Vector4(0,0,0,0)},stormTiming:{value:new Vector4(0,0,0,0)},
     horizonColor:colour(),airSun:colour(),
     solarDir:vector(),sunDir:vector(),flow:vector(),flashPoint:vector()
@@ -25,7 +29,26 @@ function skyInputs(){
 
 // A host can supply its own rig. All colours are linear-sRGB, directions
 // point toward the source, and the world axes never follow the camera.
-function transfer(u,s){
+function moveCell(target,shape,dx,dz){
+  if(shape)target.set(shape.x-dx,shape.z-dz,shape.across,shape.along);
+  else target.set(0,0,0,0);
+}
+function transfer(u,s,c){
+  if(c){
+    u.strata.value.set(c.development,c.streets,c.shelf,320/c.spacing);
+    const cover=Math.min(1,s.clouds/.15);
+    u.aloft.value.set(c.axisX,c.axisZ,c.cirrus*cover,c.ripples*cover);
+    u.midCover.value=c.stratus*cover;
+    const dx=s.flow.x-c.originX,dz=s.flow.z-c.originZ;
+    moveCell(u.drySlot.value,c.opening,dx,dz);
+    moveCell(u.showerCell.value,c.shower,dx,dz);
+  }else if(u.strata.value.w){
+    u.strata.value.set(0,0,0,0);
+    u.aloft.value.set(1,0,0,0);
+    u.midCover.value=0;
+    u.drySlot.value.set(0,0,0,0);
+    u.showerCell.value.set(0,0,0,0);
+  }
   u.sunDir.value.copy(s.night>.7?s.moon:s.sun);
   u.solarDir.value.copy(s.sun);
   u.moonDir.value.copy(s.moon);
@@ -46,6 +69,9 @@ function transfer(u,s){
   u.flow.value.copy(s.flow);
   u.groundWind.value.set(s.windX,s.windZ);
   writeStormUniforms(s.passage,u.stormAxis.value,u.stormTiming.value);
+  const v=s.vortex;
+  u.vortexDisc.value.set(v?.x??0,v?.z??0,v?.radius??0,v?.weight??0);
+  u.vortexTurn.value.set(v?.time??0,v?.rate??0,0,0);
   u.charge.value=s.charge;
   u.bow.value=(s.rainbow??0)*(s.sunlight??0);
   const hit=s.strike;
@@ -54,7 +80,7 @@ function transfer(u,s){
   u.discharge.value.set(hit?.returnStroke??0,hit?.impact??0,hit?.afterglow??0,hit?.age??0);
 }
 
-export async function createWeatherSky({scene,renderer,camera,quality='medium',fields}={}){
+export async function createWeatherSky({scene,renderer,camera,quality='medium',fields,atmosphere=false}={}){
   if(!scene?.isScene||!perspective(camera)||!(renderer?.isWebGLRenderer||renderer?.isWebGPURenderer)){
     throw new TypeError('Expected a Scene, PerspectiveCamera and a Three.js renderer');
   }
@@ -70,12 +96,15 @@ export async function createWeatherSky({scene,renderer,camera,quality='medium',f
   }
   fields??=await prepareSky();
   checkFields(fields);
-  let rig=createVolumeSky(scene,camera,renderer,skyInputs(),fields,backend);
-  let finalStats;
+  const tables=atmosphere?atmosphere===true?await prepareAtmosphere():atmosphere:null;
+  if(tables)checkAtmosphere(tables);
+  let rig=createVolumeSky(scene,camera,renderer,skyInputs(),fields,backend,tables);
+  let finalStats,formation=null;
   return {
     sky:rig.sky,
     shadowUniforms:rig.shadow.uniforms,
     reflection:rig.reflection,
+    airUniforms:rig.air?.host??null,
     invalidateHistory(options){rig?.invalidateHistory(options?.releaseTargets===true)},
     stats(){return rig?rig.stats():finalStats},
     setCamera(next){
@@ -86,7 +115,12 @@ export async function createWeatherSky({scene,renderer,camera,quality='medium',f
     update(state,preset=quality){
       if(!rig)throw new Error('Sky already disposed');
       checkQuality(preset);
-      transfer(rig.uniforms,state);
+      const current=state.passage?null:state.cloudscape??null;
+      if(current!==formation){
+        rig.invalidateHistory();
+        formation=current;
+      }
+      transfer(rig.uniforms,state,current);
       rig.render(preset);
     },
     dispose(){

@@ -1,6 +1,6 @@
 {
   "name": "allweatherjs",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "A procedural sky, local weather, precipitation and spatial weather sound for Three.js.",
   "type": "module",
   "license": "MIT",
@@ -15,13 +15,16 @@
     "./sound": "./src/sound.js",
     "./storm-front": "./src/storm-front.js",
     "./lightning": "./src/lightning.js",
+    "./directed-strikes": "./src/directed-strikes.js",
+    "./tornado": "./src/tornado.js",
     "./mist": "./src/mist.js",
     "./squall": "./src/squall.js",
     "./precipitation": "./src/precipitation.js",
     "./runoff": "./src/runoff.js",
     "./rain-skin": "./src/rain-skin.js",
     "./weather": "./src/weather.js",
-    "./shadow-gpu": "./src/gpu/shadow.js"
+    "./shadow-gpu": "./src/gpu/shadow.js",
+    "./air-gpu": "./src/gpu/air.js"
   },
   "files": [
     "src",

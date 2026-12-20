@@ -43,6 +43,20 @@ If the browser cannot provide it, use a Three.js `WebGLRenderer` with
 inside `WebGPURenderer` cannot compile the native WGSL stages. The sky reports
 an error in that configuration.
 
+## Air in front of node materials
+
+With `atmosphere: true` the sky also fills a small volume with the air in the camera's view.
+
+```js
+import { createAirPerspective } from 'allweatherjs/air-gpu'
+
+const air = createAirPerspective(sky.airUniforms)
+material.colorNode = air(litColour)       // an unlit node material
+// For lit materials: material.outputNode = vec4(air(output.rgb), output.a)
+```
+
+The depth along the view axis defaults to `-positionView.z` and the position to `screenUV`. Both can be passed as the second and third argument.
+
 ## Switch cameras and crop the view
 
 The sky follows one `PerspectiveCamera` at a time. Call `setCamera` before

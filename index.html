@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#263a62">
   <meta name="description" content="Four seasons in a mountain valley, along a woodland trail and on a single chestnut leaf. Explore procedural weather, light and sound in Three.js.">
   <meta property="og:title" content="AllWeatherJS">
-  <meta property="og:description" content="Four seasons, three views and one weather simulation for Three.js.">
-  <meta property="og:image" content="https://maxliebscher.github.io/AllWeatherJS/launch.jpg">
-  <meta property="og:image:alt" content="Golden evening light across an autumn valley under a storm front">
+  <meta property="og:description" content="Six skies and four seasons, from backlit showers to the last light over a snowy valley. Real-time weather for Three.js.">
+  <meta property="og:image" content="https://maxliebscher.github.io/AllWeatherJS/skies.jpg">
+  <meta property="og:image:alt" content="AllWeatherJS weather station above a mountain valley at dusk">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="./demo/sky.svg" type="image/svg+xml">
   <title>AllWeatherJS</title>
@@ -30,6 +30,12 @@
         <stop stop-color="white"/><stop offset=".56" stop-color="#bffbff"/><stop offset="1" stop-color="#5ab5f4"/>
       </linearGradient>
       <linearGradient id="rose" x2="0" y2="1"><stop stop-color="#fff5ed"/><stop offset="1" stop-color="#f69daa"/></linearGradient>
+      <linearGradient id="dusk" x2="0" y2="1">
+        <stop stop-color="#bfd9ff"/><stop offset=".46" stop-color="#fd99ac"/><stop offset="1" stop-color="#ffce76"/>
+      </linearGradient>
+      <linearGradient id="slate" x2=".2" y2="1">
+        <stop stop-color="#d5ebff"/><stop offset=".57" stop-color="#82a2c2"/><stop offset="1" stop-color="#406384"/>
+      </linearGradient>
     </defs>
     <symbol id="sun-icon" viewBox="0 0 40 40">
       <g fill="url(#gold)" stroke="#ffda59" stroke-width=".38">
@@ -72,19 +78,64 @@
     <h1><a href="https://github.com/maxliebscher/AllWeatherJS" target="_blank" rel="noopener noreferrer" title="AllWeatherJS on GitHub">
       <svg viewBox="0 0 42 39" aria-hidden="true"><use href="#sun-icon" width="31" height="31" x="0" y="0"/><use href="#cloud-icon" y="6" x="7" width="36" height="36"/></svg><span>AllWeather<b>JS</b></span>
     </a></h1>
-    <a id="trailer" href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Launch.mp4" target="_blank" rel="noopener noreferrer" aria-label="Watch launch trailer with sound, 10 seconds">
+    <a id="trailer" href="./AllWeatherJS-Skies.mp4" target="_blank" rel="noopener noreferrer" aria-label="Watch the Skies trailer with sound, 26 seconds. Contains lightning." title="Skies · 26 seconds with sound and lightning">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.8v10.4L13 8Z" fill="currentColor"/></svg>Trailer
     </a>
     <a id="lightning-film" href="https://maxliebscher.github.io/AllWeatherJS/AllWeatherJS-Lightning.mp4" target="_blank" rel="noopener noreferrer" aria-label="Watch lightning film with thunder, 21 seconds. Contains bright flashes.">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.8v10.4L13 8Z" fill="currentColor"/></svg>Lightning film
     </a>
-    <button id="front" class="pane" aria-pressed="false" title="Play a 30-second storm front">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path class="off" d="M13.5 1 4 14h6.9L9.4 23 20 9h-7.7Z" fill="url(#gold)" stroke="#fff1ba" stroke-width=".85"/>
-        <rect class="on" x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/>
-      </svg><span class="off">Storm front</span><span class="on" id="remaining"></span>
-    </button>
   </header>
+  <template id="sky-keys">
+    <button data-value="drift" title="Fair-weather cumulus under a clear blue sky">
+      <svg class="season-icon" viewBox="0 0 40 40" aria-hidden="true">
+        <use href="#sun-icon" x="1" y="1" width="26" height="26"/>
+        <use href="#cloud-icon" x="4" y="5" width="36" height="36"/>
+      </svg>
+      <span>Cumulus</span><small aria-hidden="true">Puffs</small>
+    </button>
+    <button data-value="shelf" title="A shelf cloud and a wall of rain crossing the valley">
+      <svg class="season-icon" viewBox="0 0 40 40" aria-hidden="true">
+        <path fill="url(#slate)" d="M2 23Q3 14 10 14Q13 4 24 8Q28 9 29 14Q38 14 39 22L20 21Z"/>
+        <path fill="url(#pearl)" d="M0 26Q8 19 39 24L38 27Q17 25 0 28Z"/>
+        <path stroke="url(#ice)" stroke-width="2.7" stroke-linecap="round" d="m18 30-4 5m10-5-5 7m12-7-4 6m10-6-4 4"/>
+      </svg>
+      <span>Storm shelf</span><small aria-hidden="true">Shelf</small>
+    </button>
+    <button data-value="rays" title="Sunbeams breaking through a dark cloud bank">
+      <svg class="season-icon" viewBox="0 0 40 40" aria-hidden="true">
+        <path fill="url(#gold)" d="M17 17 2 37l9-2 9-18zm5 1-8 20 8-2 3-18zm5 0 1 17 7 3-5-20z"/>
+        <path fill="url(#slate)" d="M1 22Q1 12 9 12Q14 2 24 5Q29 6 31 12Q39 12 39 22Q26 15 1 22Z"/>
+        <path d="M11 20Q22 15 34 19" fill="none" stroke="#fff7c0" stroke-width="2.6"/>
+      </svg>
+      <span>Sunbreak</span><small aria-hidden="true">Rays</small>
+    </button>
+    <button data-value="veil" title="An isolated shower in the last light of day">
+      <svg class="season-icon" viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="27" cy="24" r="10" fill="url(#gold)"/>
+        <use href="#cloud-icon" width="33" height="33" y="-2"/>
+        <path stroke="url(#dusk)" stroke-width="3" stroke-linecap="round" d="m8 27-2 6m9-6-3 10m10-10-2 7"/>
+      </svg>
+      <span>Amber rain</span><small aria-hidden="true">Amber</small>
+    </button>
+    <button data-value="prism" title="Sunlit rain and a faint secondary rainbow">
+      <svg class="season-icon" viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke-width="3.7" stroke-linecap="round">
+        <path d="M4 35A32 32 0 0 1 36 3" stroke="#ffb5a2" opacity=".56" stroke-width="2"/>
+        <path d="M10 35A26 26 0 0 1 36 9" stroke="#ff9974"/>
+        <path d="M14 35A22 22 0 0 1 36 13" stroke="#ffdd6e"/>
+        <path d="M18 35A18 18 0 0 1 36 17" stroke="#8dedc4"/>
+        <path d="M22 35A14 14 0 0 1 36 21" stroke="#91beff"/>
+      </svg>
+      <span>Twin bow</span><small aria-hidden="true">Bow</small>
+    </button>
+    <button data-value="embers" title="High rippled clouds in the pink afterglow">
+      <svg class="season-icon" viewBox="0 0 40 40" aria-hidden="true">
+        <path fill="url(#dusk)" d="M2 11Q12 6 35 6L23 10ZM4 18Q21 11 40 12L27 17ZM1 23Q6 19 33 19L16 23Z"/>
+        <path fill="url(#gold)" d="M11 32a9 8 0 0 1 18 0Z"/>
+        <path stroke="#ffa37d" stroke-width="2.5" stroke-linecap="round" d="M4 33h32"/>
+      </svg>
+      <span>Afterglow</span><small aria-hidden="true">Dusk</small>
+    </button>
+  </template>
   <main>
     <section id="panel" aria-labelledby="heading" hidden>
       <h2 id="heading">Weather</h2>
@@ -125,7 +176,37 @@
         <button id="play" class="orb pane" aria-label="Pause" title="Pause (space)" aria-pressed="true">
           <svg viewBox="0 0 24 24"><path class="off" d="M6 3.8 21 12 6 20.2Z"/><path class="on" d="M5 3h4.5v18H5zm9.5 0H19v18h-4.5z"/></svg>
         </button>
-      <div id="moments" role="group" aria-label="Weather scenes">
+      <div class="library">
+        <div id="programs">
+          <svg class="shoulder" aria-hidden="true" viewBox="0 0 450 52" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="hood" x2="0" y2="1">
+                <stop stop-color="#52718e"/><stop offset=".13" stop-color="#314960"/>
+                <stop offset=".6" stop-color="#192f47"/><stop offset="1" stop-color="#122337"/>
+              </linearGradient>
+              <linearGradient id="lip" x2="0" y2="1">
+                <stop stop-color="#ecf8ff" stop-opacity=".85"/><stop offset=".24" stop-color="#a7cae2" stop-opacity=".37"/>
+                <stop offset="1" stop-color="#d7f0ff" stop-opacity=".58"/>
+              </linearGradient>
+            </defs>
+            <path d="M0 50C23 50 15 2 43 2H407C435 2 427 50 450 50" fill="url(#hood)" stroke="url(#lip)" stroke-width="2"/>
+          </svg>
+          <div id="banks" role="group" aria-label="Scene family">
+            <button id="seasons" data-value="seasons" aria-controls="moments" aria-pressed="true" title="Seasonal scenes">
+              <svg viewBox="0 0 40 40" aria-hidden="true"><use href="#maple"/></svg>Seasons
+            </button>
+            <button id="skies" data-value="skies" aria-controls="moments" aria-pressed="false" title="Sky and cloud scenes">
+              <svg viewBox="0 0 40 40" aria-hidden="true"><use href="#cloud-icon"/></svg>Skies
+            </button>
+          </div>
+          <button id="front" aria-pressed="false" title="Play a 30-second storm front">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path class="off" d="M13.5 1 4 14h6.9L9.4 23 20 9h-7.7Z" fill="url(#gold)" stroke="#fff1ba" stroke-width=".85"/>
+              <rect class="on" x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/>
+            </svg><span class="off">Storm front</span><span class="on" id="remaining"></span>
+          </button>
+        </div>
+        <div id="moments" role="group" aria-label="Seasonal scenes">
         <button type="button" class="moment pane" data-value="summer" title="Hot summer afternoon" aria-pressed="false">
           <svg class="season-icon" aria-hidden="true"><use href="#sun-icon"/></svg>
           <span>August ’96</span><small aria-hidden="true">August</small>
@@ -158,6 +239,7 @@
           </svg>
           <span>Blue hour</span><small aria-hidden="true">Moon</small>
         </button>
+        </div>
       </div>
       <nav aria-label="Tools">
         <button id="sound" class="orb" aria-label="Sound" title="Enable sound" aria-pressed="false">

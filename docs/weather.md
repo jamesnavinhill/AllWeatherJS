@@ -41,12 +41,49 @@ All linear units are metres, time steps are seconds and angles passed to the sim
 | `forecastEvery` | 0 | Automatic forecast in simulation seconds. Zero disables it, otherwise at least one |
 | `seed` | 0 | 32-bit seed for field placement, forecast and lightning |
 | `localRain` | false | Sample moving rain cells at the observer's X and Z |
+| `cloudscape` | null | Optional [cloud layers and moving shower](#cloud-layers-and-showers) |
 | `stormFront` | null | Optional [moving weather front](#moving-storm-front) |
 | `rainbow` | 0 | Visible droplet column for a primary rainbow, from 0 to 1. The sky multiplies this by sunlight |
 | `flashes` | true | Set false to disable pulses and their callback |
 | `onLightning` | unset | Receives a copy of the active strike when triggered |
 
 The season selects weather probabilities. Day of year controls solar declination independently. Set both when changing seasons in an application. Pausing an application means suspending the simulation or calling `update(0)`. Holding only the solar clock leaves precipitation and the forecast running.
+
+## Cloud layers and showers
+
+The [demo settings](../demo/skies.js) combine a solar calendar with a world-space cloud field. For example, this shower starts beyond the observer and sunlight can pass through a gap to its left.
+
+```js
+import { createWeather, presets } from 'allweatherjs/weather'
+
+const weather = createWeather({
+  seed: 191, day: 260, hour: 17 + 25 / 60, north: 57,
+  preset: { ...presets.rain, clouds: .64, speed: 8.2, rain: .91, fog: .011 },
+  cloudscape: {
+    bearing: 355, development: .58, streets: .61, shelf: .88,
+    cirrus: .24, ripples: .52, stratus: .28,
+    shower: { x: 407, z: -1030, width: 1161, depth: 1205 },
+    opening: { x: -1215, z: -1845, width: 1045, depth: 1290 }
+  }
+})
+
+const eye = { x: 0, z: 0 }
+const state = weather.update(0, eye)
+// At this position the incoming rain rate is .91 and the observer is dry.
+console.log(state.front, state.rain)
+```
+
+| Field | Default | Meaning |
+| --- | ---: | --- |
+| `bearing` | 0 | Orientation of the rows and ellipses, in degrees clockwise from world −Z. Wind still follows `direction` |
+| `spacing` | 320 | Positive horizontal scale of the low cells in metres. Larger values spread the cells out |
+| `development`, `streets`, `shelf` | .35, .3, 0 | Vertical growth, alignment in rows and the strength of the low bank |
+| `cirrus`, `ripples`, `stratus` | .25, 0, 0 | High fibres, patches of middle cloud and a continuous sheet that softens direct light |
+| `opening`, `shower` | absent | A break through the low bank and a finite source of rising, moist air |
+
+All six layer weights run from 0 to 1. Each optional ellipse has a centre `x, z` at cloud base at time zero. Its positive `width` across the bearing and `depth` along it are full diameters in metres. Both shapes travel with the cloud field. The simulation snapshots these settings at creation. Use the original options to reproduce a scene. The state carries the normalized layout internally.
+
+With `shower`, `rain` sets the regional strength even when `localRain` is false. At zero strength the supply can still form a cumulus. The ground footprint drifts by 23 seconds of ground wind from the cloud source. `update(dt, eye)` samples its soft edge at the observer. Use `state.rain` for nearby particles, sound and surfaces and `state.front` for the distant curtain. A moving storm front temporarily takes precedence. Without `shower`, the existing `localRain` setting applies. The layout does not localize snowfall.
 
 ## Live controls
 
@@ -92,6 +129,23 @@ A lightning callback receives `{id, time, x, y, z, strength}`. Coordinates stay 
 Use `strike.source.x` and `.z` with your ground height function. The luminous pocket is at `(strike.cloudX, strike.source.y, strike.cloudZ)`. Use the callback for sound so secondary strokes cannot queue extra thunder. Set `flashes: false` to suppress the light and event together.
 
 For replay, store the seed, control changes, observer path and time steps. Continuous wind displacement is integrated during transitions. Wetting, snow, precipitation impacts and local rain sampling also depend on how often you update them. Use a fixed simulation step when these must be repeatable.
+
+## World signals
+
+For a host that already advances its own simulation, call `syncWorldSignals(state, ctx.signals)` after the update. A FeldenEngine ModuleHost can instead own the update. This example uses `ctx.eye` for the world-space observer position.
+
+```js
+import { createWeather, createWeatherModule } from 'allweatherjs'
+
+const weatherModule = createWeatherModule({
+  createWeatherState() {
+    const weather = createWeather({ preset: 'rain', seed: 191, localRain: true })
+    return { update: (dt, ctx) => weather.update(dt, ctx.eye) }
+  }
+})
+```
+
+The adapter passes the context to the wrapper, which passes only the position to the weather controller. Advance the clock once per tick. The bridge writes finite values to a `set(name, value)` target. It maps the observer's rain and snow to `rainIntensity` and `snowIntensity`, normalized snow cover to `snowDepth`, and the reference speed in m/s to `windSpeed`. It also forwards `wetness`. A host can supply `windDir` or `temperatureC` in a snapshot. Missing values leave existing signals untouched.
 
 ## Moving storm front
 

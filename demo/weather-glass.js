@@ -2,6 +2,7 @@ import {
   BufferGeometry, Float32BufferAttribute, Mesh, ShaderMaterial, Vector2, Vector3, Vector4
 } from 'three';
 import {glassShader} from './glass-optics.js';
+import {createSnowTrim} from './station-ice.js';
 
 // Port of the Glas-Kit pane to the scene's existing linear-light compositor.
 // Only the rectangles under the controls get shaded. Both backends sample
@@ -25,8 +26,9 @@ export async function createGlass(renderer,panes,change){
   const uniforms=Object.fromEntries(Object.entries({screenSize,lamp,shine,climate,press,wave})
     .map(([k,value])=>[k,{value}]));
   const quiet=matchMedia('(prefers-reduced-motion: reduce)');
-  let surface,mesh,measure=true,ice,wet=0,age=10,elapsed=0,down,rain,snow;
-  function refresh(){measure=true;change()}
+  const trim=createSnowTrim(false);
+  let surface,mesh,measure=true,age=10,down;
+  function refresh(){measure=true;trim.refresh();change()}
   function layout(){
     const canvas=renderer.domElement.getBoundingClientRect();
     const w=canvas.width||1,h=canvas.height||1,dpr=renderer.getPixelRatio();
@@ -87,7 +89,7 @@ export async function createGlass(renderer,panes,change){
 
   // Time, ice and liquid persist across season cuts. A paused or reduced-
   // motion scene jumps to equilibrium and never schedules a second clock.
-  function reset(){ice=undefined;wet=elapsed=0;age=10;down=undefined}
+  function reset(){trim.reset();age=10;down=undefined}
   function update(s,camera,dt,playing){
     if(measure)layout();
     camera.updateMatrixWorld();
@@ -97,18 +99,10 @@ export async function createGlass(renderer,panes,change){
     const strength=s.sunlight*.88+.14*s.moonlight;
     lamp.set(.5+Math.max(-1,Math.min(1,dx)),.5+Math.max(-1,Math.min(1,dy)),strength,s.charge);
     shine.set(1-.51*s.night,1-.28*s.sunset-.33*s.night,1-.62*s.sunset);
-    const snap=quiet.matches||ice===undefined||(!playing&&(s.rain!==rain||s.snow!==snow));
-    rain=s.rain;snow=s.snow;
-    const cold=Math.min(1,.54*s.snow+.77*s.snowCover*Math.min(1,s.snow*6));
-    const prior=ice;
-    ice=snap?cold:ice+(cold-ice)*-Math.expm1(-dt*(cold>ice?1.32:1.04+s.sunlight*.36));
-    const melt=Math.max(0,(prior??ice)-ice);
-    const water=s.rain*(1-.85*ice);
-    wet=snap?water:Math.min(1,wet+(water-wet)*-Math.expm1(-dt*(water>wet?2.45:.52+.62*s.sunlight))+melt*1.9);
-    elapsed+=quiet.matches?0:dt;
-    climate.set(ice,wet,elapsed%240,s.windX);
+    const film=trim.update(s,dt,playing,quiet.matches);
+    climate.set(film.ice,film.liquid,film.time%21600,s.windX);
     age+=dt;
-    if(snap||!playing){age=10;down=undefined}
+    if(quiet.matches||!playing){age=10;down=undefined}
     press.z=down===undefined?0:1;
     wave.set(340*age,Math.max(0,1-age*1.86));
   }
@@ -137,8 +131,8 @@ export async function createGlass(renderer,panes,change){
     removeEventListener('pointerdown',touch);
     removeEventListener('pointerup',release);
     removeEventListener('pointercancel',release);
-    detach();geometry.dispose();
+    trim.dispose();detach();geometry.dispose();
     document.body.classList.remove('refracted');
   }
-  return {update,attach,refresh,dispose,reset,climate};
+  return {update,attach,refresh,dispose,reset,climate,film:trim.film};
 }

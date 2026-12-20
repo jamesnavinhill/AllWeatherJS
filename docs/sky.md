@@ -60,6 +60,12 @@ The width follows the actual projection. Ultra-wide views reduce the height to l
 
 Three half-float RGBA images hold the current trace and two alternating resolved frames. At 1365 × 768 these colour targets alone occupy about 24 MiB. Additional memory includes the density volume, field map, daylight table, shadow atlas, shader programs and renderer overhead. Test the most expensive weather and the first frame after a cut on the actual device.
 
+### Optional cloud layers
+
+Pass a [cloudscape](weather.md#cloud-layers-and-showers) to the weather controller. The sky reads it from the usual `sky.update(state)` call. The low cloud is a volume shared by the view, sunlight and shadow atlas. The middle layer at 1,050 m and high fibres at 1,550 m are thin, independently drifting shells. Their coverage and dusk colours are approximations for views below them. The upper sheet attenuates direct lighting globally. Only the low volume casts detailed shadows.
+
+`sky.stats().layers` reports three layers for that layout and two for the original sky. The first use of either layout compiles its own trace and shadow shaders. The two share the render targets above. Changing layout clears the history so earlier clouds cannot bleed into a new scene. A shower uses the same shadow atlas for the distant rain path. Its rainbow follows the antisolar direction and fades with the visible droplet column.
+
 ## Lighting geometry
 
 The sky follows the solar vector in the state. Update the host directional light in the same frame and use linear-sRGB colours. A material that only samples `scene.environment` cannot see a screen background. For an opaque WebGL shader, supply the shadow uniforms by reference and include the GLSL functions once.
@@ -78,6 +84,8 @@ const weatherGLSL = [shadowLookup, airShafts, aerialPerspective].join('\n')
 airProfile(weather.state, 0, weatherUniforms.layers.value)
 ```
 
+Keep the uniform references when changing weather layouts. If you bind `airShafts` manually, include `cloudPath` from `sky.shadowUniforms`. A positive value controls scattering per metre through the lower air. Zero selects the original integration.
+
 ```glsl
 // Declare uniform vec4 layers in the material. Pass world positions.
 vec3 ray = normalize(worldPosition - cameraPosition);
@@ -91,6 +99,27 @@ lit += sunWindow(cameraPosition, ray, d, forward);
 ```
 
 `cloudShadow` returns occlusion. Apply it to direct illumination. The map follows the camera and fades at its boundaries. `sunWindow` estimates forward scattering between the eye and the surface. The two functions share the light-space field. `weatherAir` expects linear light and a fog amount in [0, 1]. Choose the altitude of the low layer with the second argument to `airProfile`. For a CPU query use `transmission(profile, distance, y0, y1)`. Avoid applying two independent fog models to the same segment.
+
+## Atmosphere with multiple scattering
+
+This option is off by default. It replaces the clear sky, the horizon band and the air in front of clouds with one model. Sky and distant terrain then match at noon, at dusk and from a height of several kilometres.
+
+```js
+const sky = await createWeatherSky({ renderer, scene, camera, atmosphere: true })
+Object.assign(material.uniforms, sky.airUniforms)
+```
+
+```glsl
+// Include the exported airPerspective string.
+// viewPosition = (modelViewMatrix * vec4(position, 1.)).xyz
+vec3 lit = awAerial(surface, gl_FragCoord.xy / resolution, -viewPosition.z);
+```
+
+`awAerial` takes linear light, a screen position from the lower left and a depth along the view axis in metres. `vec4 awAir(vec2 screen, float depth)` returns the value itself: light scattered in since the camera as RGB in linear Rec. 709, and mean transmittance as alpha. The result is `surface * a + rgb`. Apply it first, then any local fog of your own. Use it instead of the clear part of `weatherAir`. Rain and fog are still separate: set `layers.y` to zero, subtract `.000015` from `layers.z`, then call `weatherAir` on the result. The volume reaches 120 km. Water and glass can read it at their own depth. Rays come from `projectionMatrixInverse` and `matrixWorld`, so call `sky.update` again after each sub-frame offset of the camera or projection when the result has to be exact. For a slow camera one update per frame can be enough: in one test with 16 exposures at 1080p the picture differed by at most 3 of 255 levels and took 28 instead of 180 ms. With node materials, use `createAirPerspective` from [`allweatherjs/air-gpu`](webgpu.md).
+
+Two static tables take 0.3 to 0.7 s to build, in a worker where available. To build them ahead of time, pass the result of `prepareAtmosphere()` as `atmosphere`. At 1920 × 1080 and high quality the option added 0.2 to 1.2 ms per fresh frame on an RTX 3080 Laptop GPU.
+
+`state.horizon` and the host's lights do not follow the new model. Below a closed deck the sky still uses `state.horizon`. One exposure, a function of solar elevation, scales the air. The sky stays a background, so clouds below the camera do not appear in front of terrain. Hills cast no shadow into the air, so a sun behind a ridge still brightens the air in front of it.
 
 ## Reflections
 
