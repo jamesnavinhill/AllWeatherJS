@@ -91,6 +91,9 @@ test('covers the storm in view, works inside it and releases its meshes', async 
   camera.lookAt(20, 80, -470)
   tornado.setTime(12)
   tornado.update(camera)
+  for (const height of [0, -1, NaN, Infinity]) {
+    assert.throws(() => tornado.update(camera, null, { height }), RangeError)
+  }
   const [cloud, pieces, caster, veil] = tornado.group.children
   // The shadow hull follows the axis from the cloud base to the ground.
   assert.ok(caster.castShadow && caster.visible && !caster.material.colorWrite)

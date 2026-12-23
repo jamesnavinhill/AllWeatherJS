@@ -214,3 +214,24 @@ test('host permission, pending loads, ramped gain and teardown belong to the con
   assert.equal(audio.playing, false)
   await assert.rejects(audio.play(), /disposed/)
 })
+
+test('malformed thunder messages are ignored without poisoning the mix', () => {
+  const mix = weatherMixer(rate, 17, { ...clear })
+  for (const event of [null, {}, { strength: 1 }, { arrival: NaN, distance: 120, pan: 0, strength: .8 },
+    { arrival: Infinity, distance: 120, pan: 0, strength: .8 }, { arrival: .5, strength: NaN },
+    { arrival: .5, distance: 120, pan: 0, strength: 0 }, { arrival: .5, distance: 120, pan: 0, strength: -2 }]) {
+    mix.strike(event)
+  }
+  const l = new Float32Array(512), r = l.slice()
+  for (let i = 0; i < l.length; i += 128) mix.render(l.subarray(i, i + 128), r.subarray(i, i + 128))
+  assert.ok(l.every(Number.isFinite) && r.every(Number.isFinite))
+  assert.ok(l.every((v) => v === 0) && r.every((v) => v === 0))
+
+  // Rejected events must not occupy any of the eight discharge slots.
+  for (let i = 0; i < 8; i++) mix.strike({ arrival: NaN, distance: 120, pan: 0, strength: .8 })
+  for (let i = 0; i < 8; i++) mix.strike({ arrival: .05, distance: NaN, pan: NaN, strength: .9 })
+  const out = new Float32Array(rate), right = out.slice()
+  for (let i = 0; i < out.length; i += 128) mix.render(out.subarray(i, i + 128), right.subarray(i, i + 128))
+  assert.ok(out.every(Number.isFinite) && right.every(Number.isFinite))
+  assert.ok(Math.max(...out) > .02 && Math.max(...out) <= 1, 'a valid strike still sounds')
+})

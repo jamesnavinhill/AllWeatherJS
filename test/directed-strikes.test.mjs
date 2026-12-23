@@ -121,6 +121,9 @@ test('reports lights and overrides only a copy of the weather state', () => {
 test('draws finite geometry beside and inside the channel, independent of history', () => {
   const scene = new Scene(), camera = new PerspectiveCamera(55, 16 / 9, .1, 5000)
   const run = createDirectedStrikes({ scene, strikes }), jump = createDirectedStrikes({ scene, strikes })
+  for (const height of [0, -1, NaN, Infinity]) {
+    assert.throws(() => run.update(camera, { height }), RangeError)
+  }
   const read = effect => effect.group.children.map(({ visible, geometry }) => visible &&
     [...geometry.attributes.position.array.slice(0, geometry.drawRange.count / 6 * 12)])
   for (const t of [0, 1, 1.2, 2]) { run.setTime(t); run.update(camera) }
@@ -147,4 +150,11 @@ test('rejects unusable schedules', () => {
   assert.throws(make({ strength: 2 }), RangeError)
   assert.throws(make({ end: strikes[0].start }), RangeError)
   assert.throws(() => createDirectedStrikes({ strikes }), TypeError)
+  const empty = createStrikeTimeline({ strikes: [] })
+  assert.throws(() => empty.setTime(NaN), TypeError)
+  assert.throws(() => empty.setTime(Infinity), TypeError)
+  assert.equal(empty.time, -Infinity, 'a rejected time leaves the clock alone')
+  empty.setTime(2.5)
+  assert.equal(empty.time, 2.5)
+  assert.throws(() => empty.setTime('2'), TypeError)
 })

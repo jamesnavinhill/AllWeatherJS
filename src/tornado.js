@@ -448,6 +448,7 @@ export async function createTornado({
   function update(camera, state, { height = 1080, air } = {}) {
     if (disposed) return
     if (!camera?.isCamera) throw new TypeError('Supply a Three.js camera')
+    if (!Number.isFinite(height) || height <= 0) throw new RangeError('Expected a positive output height in pixels')
     camera.updateWorldMatrix(true, false)
     place(camera, height)
     shade(state, air)

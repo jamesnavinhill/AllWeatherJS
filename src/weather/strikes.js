@@ -125,6 +125,7 @@ export function createStrikeTimeline({strikes=[],lightPoints=3,groundAt}={}){
   // Records are complete and dark before the first call to setTime().
   events.forEach((event,i)=>sample(event.from-1,i));
   function setTime(seconds){
+    if(!Number.isFinite(seconds))throw new TypeError('Expected finite seconds');
     for(let i=0;i<events.length;i++)sample(seconds,i);
     time=seconds;
     return lights;

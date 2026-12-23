@@ -221,6 +221,7 @@ export function createDirectedStrikes({
   function update(camera,{height=1080}={}){
     if(disposed)return
     if(!camera?.isCamera)throw new TypeError('Supply a Three.js camera')
+    if(!Number.isFinite(height)||height<=0)throw new RangeError('Expected a positive output height in pixels')
     camera.getWorldPosition(eye)
     group.updateWorldMatrix(true,false)
     inverse.copy(group.matrixWorld).invert()

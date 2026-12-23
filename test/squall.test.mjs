@@ -76,3 +76,26 @@ test('native GPU adapter builds its squall material without a live device',async
   assert.equal(group.children[0].material.isNodeMaterial,true);
   field.dispose();
 });
+
+test('rejects missing renderers, scenes, cameras and weather states', async () => {
+  await assert.rejects(() => createSquall(), TypeError);
+  await assert.rejects(() => createSquall({}), TypeError);
+  const field = await createSquall(renderer()), camera = new PerspectiveCamera(52, 16 / 9, .08, 40000);
+  const group = new Group(), state = weather({ rain: .5 });
+  field.attach(group);
+  assert.throws(() => field.attach(null), TypeError);
+  assert.throws(() => field.attach({}), TypeError);
+  assert.throws(() => field.advect(state, -.01), RangeError);
+  assert.throws(() => field.advect(state, NaN), RangeError);
+  assert.throws(() => field.advect(null, .01), TypeError);
+  assert.throws(() => field.advect({ windX: NaN, windZ: 0 }, .01), TypeError);
+  assert.throws(() => field.update(null, state, null, 'low'), TypeError);
+  assert.throws(() => field.update(camera, null, null, 'low'), TypeError);
+  assert.throws(() => field.update(camera, weather({ rain: NaN }), null, 'low'), TypeError);
+  assert.throws(() => field.update(camera, state, null, 'low', { height: 0 }), RangeError);
+  assert.throws(() => field.update(camera, state, null, 'low', { height: NaN }), RangeError);
+  field.update(camera, state, null, 'low');
+  assert.ok(field.count > 0);
+  assert.ok(field.advect(state, 0) === undefined);
+  field.dispose();
+});
